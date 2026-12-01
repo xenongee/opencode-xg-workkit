@@ -2,7 +2,7 @@
 
 Sets up a personal OpenCode V2 environment (plugins, MCP servers, CLIs, skills, and `AGENTS.md`) into native OpenCode directories and `~/.local/bin`.
 
-- **[requirements.json](requirements.json)** — hand-edited catalog (`"enabled": false` parks a package; `"mcp": {"disabled": true}` installs an MCP disabled by default).
+- **[requirements.json](requirements.json)** — hand-edited catalog (`"enabled": false` parks a package; `"mcp": {"disabled": true}` installs an MCP disabled by default; `"post_install": [{"run": "..."}]` runs a package-owned setup command after installation, before Workkit merges its config).
 - **[requirements-lock.json](requirements-lock.json)** — pinned versions and SHA-256 hashes, updated automatically.
 - **`~/.config/opencode/.env`** — API keys (created from `.env.example`; empty file skips OS environment writes).
 

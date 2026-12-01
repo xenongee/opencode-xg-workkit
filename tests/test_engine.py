@@ -320,6 +320,27 @@ class InstallTests(unittest.TestCase):
             skill.write_text("x", encoding="utf-8")
             self.assertTrue(packages.present(package, entry))
 
+    def test_post_install_platform_map_string_and_failure(self):
+        with mock.patch("workkit.packages.subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            same = {"id": "x", "post_install": [{"run": "echo same"}]}
+            packages._post_install(same, paths.Target("windows", "x86_64"))
+            packages._post_install(same, paths.Target("linux", "x86_64"))
+            self.assertEqual([call.args[0] for call in run.call_args_list], ["echo same", "echo same"])
+            mapped = {"id": "x", "post_install": [{"run": {"windows": "win", "linux": "lin"}}]}
+            packages._post_install(mapped, paths.Target("windows", "x86_64"))
+            packages._post_install(mapped, paths.Target("linux", "x86_64"))
+            self.assertEqual([call.args[0] for call in run.call_args_list[-2:]], ["win", "lin"])
+        failed = {"id": "x", "post_install": [{"run": "exit 7", "allow_failure": True}]}
+        with mock.patch("workkit.packages.subprocess.run",
+                        return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
+            packages._post_install(failed, paths.Target("linux", "x86_64"))
+        failed["post_install"][0]["allow_failure"] = False
+        with mock.patch("workkit.packages.subprocess.run",
+                        return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
+            with self.assertRaises(packages.PackageError):
+                packages._post_install(failed, paths.Target("linux", "x86_64"))
+
     def test_release_archives_require_the_exact_member(self):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:

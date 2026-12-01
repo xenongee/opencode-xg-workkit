@@ -26,6 +26,34 @@ class RequirementsTests(unittest.TestCase):
         self.assertEqual(len(skills), 14)
         self.assertTrue(all({"repo", "path"} <= set(package) for package in skills))
 
+    def test_post_install_forms_and_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "requirements.json"
+            valid = [
+                {"run": "echo ok"},
+                {"run": {"windows": "echo win", "linux": "echo linux"},
+                 "timeout_secs": 5, "allow_failure": True},
+            ]
+            path.write_text(json.dumps({"packages": [
+                {"id": "x", "kind": "local-plugin", "post_install": valid}]}), encoding="utf-8")
+            self.assertEqual(catalog.load_requirements(directory)[0]["post_install"], valid)
+            invalid = [
+                [{"timeout_secs": 1}],
+                [{"run": "x", "other": 1}],
+                [{"run": {"windows": "a"}}],
+                [{"run": {"windows": "a", "linux": "b", "darwin": "c"}}],
+                [{"run": 1}],
+                [{"run": ""}],
+                [{"run": "x", "timeout_secs": 0}],
+                [{"run": "x", "timeout_secs": True}],
+                [{"run": "x", "allow_failure": 1}],
+            ]
+            for steps in invalid:
+                path.write_text(json.dumps({"packages": [
+                    {"id": "x", "kind": "local-plugin", "post_install": steps}]}), encoding="utf-8")
+                with self.assertRaises(catalog.CatalogError, msg=steps):
+                    catalog.load_requirements(directory)
+
     def test_invalid_package_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "requirements.json"

@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from workkit import catalog, config, paths
+from workkit import catalog, config, env, paths
 
 _ARCHIVE_LIMIT = 768 * 1024 * 1024
 _SKILL_URL = "https://raw.githubusercontent.com/"
@@ -216,6 +216,28 @@ def present(package, entry):
                (paths.bin_dir() / entry.get("bin", "")).exists()
     if kind == "skill": return (paths.config_dir() / "skills" / entry.get("skill", "") / "SKILL.md").is_file()
     return False
+
+def _post_install(package, target):
+    for step in package.get("post_install", []):
+        run = step["run"]
+        if isinstance(run, dict):
+            run = run.get("windows" if target.platform == "windows" else "linux")
+        if not run:
+            raise PackageError(f"{package['id']}: post_install has no command for {target.platform}")
+        try:
+            result = subprocess.run(run, shell=True, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace",
+                                    timeout=step.get("timeout_secs", 300))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            if step.get("allow_failure"): continue
+            raise PackageError(f"{package['id']}: post_install failed: {exc}") from None
+        if result.returncode and not step.get("allow_failure"):
+            try:
+                secrets = env.parse()
+            except env.EnvironmentError:
+                secrets = {}
+            output = env.redact((result.stderr or result.stdout or "").strip()[-2000:], secrets)
+            raise PackageError(f"{package['id']}: post_install failed ({result.returncode}): {output}")
 
 def _release(package, lock, target):
     data = lock["releases"][package["id"]]

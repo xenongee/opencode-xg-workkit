@@ -30,11 +30,29 @@ class CliTests(unittest.TestCase):
         shutil.copytree(ROOT / "setup" / "instructions", self.repo / "setup" / "instructions")
         shutil.copytree(ROOT / "setup" / "skills", self.repo / "setup" / "skills")
         os.environ["WORKKIT_REPO_ROOT"] = str(self.repo)
+        self._set_post_install({"run": self._marker_run()})
         self.calls = []
+
+    def _set_post_install(self, step):
+        path = self.repo / "requirements.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for package in data["packages"]:
+            if package["id"] == "engram":
+                package["post_install"] = [step]
+                break
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    def _marker_run(self):
+        return {
+            "windows": 'if exist "%USERPROFILE%\\staged.txt" (echo ok >> "%USERPROFILE%\\post-install.txt") else (exit 9)',
+            "linux": 'test -f "$HOME/staged.txt" && echo ok >> "$HOME/post-install.txt"',
+        }
 
     def _fake_stage(self, package, lock, target, *, previous=None, refresh=False,
                     fresh=False, refresh_skill=True):
         self.calls.append((package["id"], refresh, refresh_skill, fresh))
+        if package["id"] == "engram":
+            (Path.home() / "staged.txt").write_text("staged", encoding="utf-8")
         entry = {"kind": package["kind"], "version": catalog.version_of(package, lock)}
         if package["kind"] == "npm-plugin":
             entry["plugin"] = package["package"]
@@ -87,6 +105,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("components/ponytail.md", agents)
         self.assertNotIn("components/markitdown.md", agents)
         self.assertTrue((config_dir / "skills" / "x-playwright-cli" / "SKILL.md").is_file())
+        self.assertEqual((Path.home() / "post-install.txt").read_text(encoding="utf-8").count("ok"), 1)
         manifest = catalog.load_manifest(paths.data_dir())
         enabled = {package["id"] for package in catalog.enabled(catalog.load_requirements(self.repo))}
         self.assertEqual(set(manifest["installed"]), enabled)
@@ -132,9 +151,29 @@ class CliTests(unittest.TestCase):
         self.assertTrue((backups[0] / "skills" / "old" / "SKILL.md").is_file())
         self.assertFalse((config_dir / "plugins" / "old").exists())
         self.assertTrue((config_dir / "skills" / "x-playwright-cli" / "SKILL.md").is_file())
+        self.assertEqual((Path.home() / "post-install.txt").read_text(encoding="utf-8").count("ok"), 1)
         self.assertTrue(all(call[3] for call in self.calls))
         enabled = {package["id"] for package in catalog.enabled(catalog.load_requirements(self.repo))}
         self.assertEqual(len(self.calls), len(enabled))
+
+    def test_post_install_failure_respects_allow_failure(self):
+        command = {"windows": "exit /b 7", "linux": "exit 7"}
+        self._set_post_install({"run": command, "allow_failure": True})
+        self.assertEqual(self._run("install"), 0)
+        self._set_post_install({"run": command, "allow_failure": False})
+        self.assertEqual(self._run("install"), 1)
+
+    def test_post_install_runs_before_config_merge(self):
+        run = {
+            "windows": 'echo {"model":"engram"} > "%XDG_CONFIG_HOME%\\opencode\\opencode.json"',
+            "linux": "printf '{\"model\":\"engram\"}' > \"$XDG_CONFIG_HOME/opencode/opencode.json\"",
+        }
+        self._set_post_install({"run": run})
+        self.assertEqual(self._run("install", "--fresh"), 0)
+        value = json.loads((paths.config_dir() / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual(value["model"], "engram")
+        self.assertTrue(any("ponytail" in str(entry) for entry in value["plugins"]))
+        self.assertIn("engram", value["mcp"]["servers"])
 
     def test_update_leaves_skills_and_agents_alone_unless_all(self):
         self.assertEqual(self._run("install"), 0)

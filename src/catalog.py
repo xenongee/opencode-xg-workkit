@@ -58,6 +58,28 @@ def _filename(value, label):
         raise CatalogError(f"{label} must be a single safe file name")
     return text
 
+def _post_install(value, label):
+    if not isinstance(value, list):
+        raise CatalogError(f"{label} must be a list")
+    for step in value:
+        step = _object(step, f"{label} step")
+        if "run" not in step or set(step) - {"run", "timeout_secs", "allow_failure"}:
+            raise CatalogError(f"{label} step must define run and optional timeout_secs/allow_failure")
+        run = step["run"]
+        if isinstance(run, str):
+            _text(run, f"{label} run")
+        elif isinstance(run, dict):
+            if set(run) != {"windows", "linux"}:
+                raise CatalogError(f"{label} run must define windows and linux")
+            for command in run.values():
+                _text(command, f"{label} run")
+        else:
+            raise CatalogError(f"{label} run must be a string or a platform map")
+        if "timeout_secs" in step and (type(step["timeout_secs"]) is not int or step["timeout_secs"] <= 0):
+            raise CatalogError(f"{label} timeout_secs must be a positive integer")
+        if "allow_failure" in step and not isinstance(step["allow_failure"], bool):
+            raise CatalogError(f"{label} allow_failure must be a boolean")
+
 def _validate(package):
     package = _object(package, "package")
     ident = _text(package.get("id"), "package id")
@@ -99,6 +121,8 @@ def _validate(package):
         _strings(package["env"], f"{ident} env")
     if "instructions" in package:
         _text(package["instructions"], f"{ident} instructions")
+    if "post_install" in package:
+        _post_install(package["post_install"], f"{ident} post_install")
     if "enabled" in package and not isinstance(package["enabled"], bool):
         raise CatalogError(f"{ident} enabled must be a boolean")
     package.setdefault("enabled", True)

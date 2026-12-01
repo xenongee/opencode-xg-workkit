@@ -86,6 +86,10 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
         packages.remove(entry, target)
         _progress(f"removed {entry.get('kind')} package")
     for entry in staged: packages.publish(entry)
+    for package in enabled:
+        if package.get("post_install"):
+            _progress(f"post_install: {package['id']}")
+            packages._post_install(package, target)
 
     values = env.parse()
     plugins, servers, disable, catalog_disabled = {}, {}, set(), set()
