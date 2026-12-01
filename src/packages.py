@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import urllib.parse
 import urllib.request
@@ -217,27 +218,90 @@ def present(package, entry):
     if kind == "skill": return (paths.config_dir() / "skills" / entry.get("skill", "") / "SKILL.md").is_file()
     return False
 
-def _post_install(package, target):
+def _note(message):
+    print(f"workkit: {message}", file=sys.stderr, flush=True)
+
+def _snapshot_plugins():
+    root = paths.config_dir() / "plugins"
+    snapshot = {}
+    if root.is_dir():
+        for item in root.rglob("*"):
+            if item.is_file() and not item.is_symlink():
+                try: details = item.stat()
+                except OSError: continue
+                snapshot[item.relative_to(paths.config_dir()).as_posix()] = (details.st_size, details.st_mtime_ns)
+    return snapshot
+
+def _snapshot_servers():
+    try:
+        value = config.read_config(config.find_config(paths.config_dir()))
+    except config.ConfigError:
+        return set()
+    return set((value.get("mcp") or {}).get("servers") or {})
+
+def _config_snapshot():
+    return _snapshot_plugins(), _snapshot_servers()
+
+def _config_delta(before):
+    plugins, servers = before
+    current = _snapshot_plugins()
+    touched = sorted(path for path, details in current.items()
+                     if path not in plugins or plugins[path] != details)
+    return touched, sorted(_snapshot_servers() - servers)
+
+def _run_post_install(package, target):
     for step in package.get("post_install", []):
         run = step["run"]
         if isinstance(run, dict):
-            run = run.get("windows" if target.platform == "windows" else "linux")
-        if not run:
-            raise PackageError(f"{package['id']}: post_install has no command for {target.platform}")
+            run = run["windows" if target.platform == "windows" else "linux"]
+        # shortcut: TimeoutExpired kills the shell (cmd.exe/sh), not its grandchildren;
+        # upgrade to a process group if a hook must cancel its whole tree.
         try:
-            result = subprocess.run(run, shell=True, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace",
+            result = subprocess.run(run, shell=True, cwd=paths.data_dir(),
+                                    stdin=subprocess.DEVNULL, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace",
                                     timeout=step.get("timeout_secs", 300))
         except (OSError, subprocess.TimeoutExpired) as exc:
-            if step.get("allow_failure"): continue
-            raise PackageError(f"{package['id']}: post_install failed: {exc}") from None
-        if result.returncode and not step.get("allow_failure"):
-            try:
-                secrets = env.parse()
-            except env.EnvironmentError:
-                secrets = {}
-            output = env.redact((result.stderr or result.stdout or "").strip()[-2000:], secrets)
+            message = env.redact(str(exc))
+            if step.get("allow_failure"):
+                _note(f"{package['id']}: post_install failed (ignored): {message}")
+                continue
+            raise PackageError(f"{package['id']}: post_install failed: {message}") from None
+        if result.returncode:
+            output = env.redact((result.stderr or result.stdout or "").strip())[-2000:]
+            if step.get("allow_failure"):
+                _note(f"{package['id']}: post_install failed (ignored): {output}")
+                continue
             raise PackageError(f"{package['id']}: post_install failed ({result.returncode}): {output}")
+
+def _post_install(package, target):
+    """Run a package's hooks; return the config files and servers they created or touched."""
+    paths.data_dir().mkdir(parents=True, exist_ok=True)
+    before = _config_snapshot()
+    try:
+        _run_post_install(package, target)
+    except PackageError as exc:
+        exc.artifacts = _config_delta(before)
+        raise
+    return _config_delta(before)
+
+def _artifact_paths(entry):
+    root = (paths.config_dir() / "plugins").resolve()
+    result = []
+    for relative in entry.get("artifacts") or []:
+        if not isinstance(relative, str) or not relative.startswith("plugins/"):
+            continue
+        path = paths.config_dir() / relative
+        try:
+            path.resolve().relative_to(root)
+        except (ValueError, OSError):
+            continue
+        result.append((relative, path))
+    return result
+
+def artifacts(entry):
+    """Hook-created files still present in the config directory."""
+    return [relative for relative, path in _artifact_paths(entry) if path.exists()]
 
 def _release(package, lock, target):
     data = lock["releases"][package["id"]]
@@ -383,6 +447,16 @@ def publish(entry):
 
 def remove(entry, target):
     kind = entry.get("kind")
+    plugins_root = (paths.config_dir() / "plugins").resolve()
+    for _, path in _artifact_paths(entry):
+        try:
+            path.unlink(missing_ok=True)
+            parent = path.parent
+            while parent != plugins_root and parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
+                parent = parent.parent
+        except OSError:
+            pass
     if kind in ("local-plugin", "skill"):
         field = "plugins" if kind == "local-plugin" else "skill"
         shutil.rmtree(paths.config_dir() / ("plugins" if kind == "local-plugin" else "skills") / entry[field], ignore_errors=True)

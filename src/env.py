@@ -8,6 +8,7 @@ from pathlib import Path
 from workkit import paths
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL", re.IGNORECASE)
 _MARKER = "# >>> opencode-workkit env >>>"
 _END = "# <<< opencode-workkit env <<<"
 _SOURCE = '[ -f "$HOME/.local/share/opencode/env.sh" ] && . "$HOME/.local/share/opencode/env.sh"'
@@ -63,11 +64,15 @@ def parse(path: str | Path | None = None) -> dict[str, str]:
 def present(name: str, values: dict[str, str]) -> bool:
     return bool(values.get(name) or os.environ.get(name))
 
-def redact(text: str, values: dict[str, str]) -> str:
-    secrets = {value for value in values.values() if value}
-    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
-        if os.environ.get(name):
-            secrets.add(os.environ[name])
+def redact(text: str, values: dict[str, str] | None = None) -> str:
+    secrets = {value for value in (values or {}).values() if value}
+    try:
+        secrets.update(value for value in parse().values() if value)
+    except EnvironmentError:
+        pass
+    for name, value in os.environ.items():
+        if value and _SECRET.search(name):
+            secrets.add(value)
     from workkit import packages
 
     token = packages.github_token()

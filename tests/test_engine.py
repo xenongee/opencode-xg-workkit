@@ -3,6 +3,8 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -84,6 +86,15 @@ class EnvironmentTests(unittest.TestCase):
             self.assertNotIn("secret-value", env.redact("EXA_API_KEY=secret-value", values))
             self.assertNotIn("cookie-value", env.redact("cookie-value", values))
             self.assertIn("***", env.redact("EXA_API_KEY=secret-value", values))
+
+    def test_redact_uses_os_environment_even_when_dotenv_is_unreadable(self):
+        secret = "0123456789abcdef" * 3
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.dict(os.environ, {"WORKKIT_TEST_TOKEN": secret}, clear=False):
+            paths.sandbox(directory)
+            self.assertNotIn(secret, env.redact(f"before {secret} after", {}))
+            with mock.patch("workkit.env.parse", side_effect=env.EnvironmentError("unreadable")):
+                self.assertNotIn(secret, env.redact(f"before {secret} after"))
 
     def test_unclosed_quote_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -321,25 +332,103 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(packages.present(package, entry))
 
     def test_post_install_platform_map_string_and_failure(self):
-        with mock.patch("workkit.packages.subprocess.run") as run:
-            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-            same = {"id": "x", "post_install": [{"run": "echo same"}]}
-            packages._post_install(same, paths.Target("windows", "x86_64"))
-            packages._post_install(same, paths.Target("linux", "x86_64"))
-            self.assertEqual([call.args[0] for call in run.call_args_list], ["echo same", "echo same"])
-            mapped = {"id": "x", "post_install": [{"run": {"windows": "win", "linux": "lin"}}]}
-            packages._post_install(mapped, paths.Target("windows", "x86_64"))
-            packages._post_install(mapped, paths.Target("linux", "x86_64"))
-            self.assertEqual([call.args[0] for call in run.call_args_list[-2:]], ["win", "lin"])
-        failed = {"id": "x", "post_install": [{"run": "exit 7", "allow_failure": True}]}
-        with mock.patch("workkit.packages.subprocess.run",
-                        return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
-            packages._post_install(failed, paths.Target("linux", "x86_64"))
-        failed["post_install"][0]["allow_failure"] = False
-        with mock.patch("workkit.packages.subprocess.run",
-                        return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
-            with self.assertRaises(packages.PackageError):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            with mock.patch("workkit.packages.subprocess.run") as run:
+                run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+                same = {"id": "x", "post_install": [{"run": "echo same"}]}
+                packages._post_install(same, paths.Target("windows", "x86_64"))
+                packages._post_install(same, paths.Target("linux", "x86_64"))
+                self.assertEqual([call.args[0] for call in run.call_args_list], ["echo same", "echo same"])
+                mapped = {"id": "x", "post_install": [{"run": {"windows": "win", "linux": "lin"}}]}
+                packages._post_install(mapped, paths.Target("windows", "x86_64"))
+                packages._post_install(mapped, paths.Target("linux", "x86_64"))
+                packages._post_install(mapped, paths.Target("wsl", "x86_64"))
+                self.assertEqual([call.args[0] for call in run.call_args_list[-3:]], ["win", "lin", "lin"])
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs["cwd"], paths.data_dir())
+                    self.assertEqual(call.kwargs["stdin"], subprocess.DEVNULL)
+            failed = {"id": "x", "post_install": [{"run": "exit 7", "allow_failure": True}]}
+            with mock.patch("workkit.packages.subprocess.run",
+                            return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
                 packages._post_install(failed, paths.Target("linux", "x86_64"))
+            failed["post_install"][0]["allow_failure"] = False
+            with mock.patch("workkit.packages.subprocess.run",
+                            return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
+                with self.assertRaises(packages.PackageError):
+                    packages._post_install(failed, paths.Target("linux", "x86_64"))
+
+    def test_post_install_timeout_and_oserror_respect_allow_failure(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            package = {"id": "x", "post_install": [{"run": "x", "timeout_secs": 1, "allow_failure": True}]}
+            with mock.patch("workkit.packages.subprocess.run",
+                            side_effect=subprocess.TimeoutExpired("x", 1)):
+                packages._post_install(package, paths.Target("linux", "x86_64"))
+            with mock.patch("workkit.packages.subprocess.run", side_effect=OSError("no shell")):
+                packages._post_install(package, paths.Target("linux", "x86_64"))
+            package["post_install"][0]["allow_failure"] = False
+            with mock.patch("workkit.packages.subprocess.run",
+                            side_effect=subprocess.TimeoutExpired("x", 1)):
+                with self.assertRaises(packages.PackageError):
+                    packages._post_install(package, paths.Target("linux", "x86_64"))
+            with mock.patch("workkit.packages.subprocess.run", side_effect=OSError("no shell")):
+                with self.assertRaises(packages.PackageError):
+                    packages._post_install(package, paths.Target("linux", "x86_64"))
+
+    def test_post_install_runs_in_the_workkit_data_dir(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            script = Path(directory) / "cwd.py"
+            script.write_text(
+                "import os, pathlib\n"
+                "pathlib.Path(os.environ['WORKKIT_CWD_OUT']).write_text(os.getcwd(), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            os.environ["WORKKIT_CWD_OUT"] = str(Path(directory) / "cwd.txt")
+            package = {"id": "x", "post_install": [{"run": f'"{sys.executable}" "{script}"'}]}
+            packages._post_install(package, paths.detect_platform())
+            actual = Path((Path(directory) / "cwd.txt").read_text(encoding="utf-8"))
+            self.assertEqual(actual.resolve(), paths.data_dir().resolve())
+
+    def test_post_install_redacts_before_truncating(self):
+        secret = "0123456789abcdef" * 3
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False), \
+             mock.patch.dict(os.environ, {"WORKKIT_TEST_TOKEN": secret}):
+            paths.sandbox(directory)
+            package = {"id": "x", "post_install": [{"run": "exit 7"}]}
+            result = mock.Mock(returncode=7, stdout="", stderr="x" * 1980 + secret)
+            with mock.patch("workkit.packages.subprocess.run", return_value=result):
+                with self.assertRaises(packages.PackageError) as raised:
+                    packages._post_install(package, paths.Target("linux", "x86_64"))
+            self.assertNotIn(secret, str(raised.exception))
+            self.assertIn("***", str(raised.exception))
+
+    def test_remove_deletes_hook_artifacts_idempotently(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            config_dir = paths.config_dir()
+            plugin = config_dir / "plugins" / "engram.ts"
+            plugin.parent.mkdir(parents=True)
+            plugin.write_text("// engram\n", encoding="utf-8")
+            outside = Path(directory) / "outside.txt"
+            outside.write_text("keep", encoding="utf-8")
+            entry = {"kind": "release", "bin": "engram",
+                     "artifacts": ["plugins/engram.ts", "../outside.txt"]}
+            packages.remove(entry, paths.detect_platform())
+            self.assertFalse(plugin.exists())
+            self.assertTrue(outside.is_file())
+            packages.remove(entry, paths.detect_platform())
+
+    def test_artifacts_reports_only_present_files(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            entry = {"artifacts": ["plugins/engram.ts", "../outside.txt"]}
+            self.assertEqual(packages.artifacts(entry), [])
+            plugin = paths.config_dir() / "plugins" / "engram.ts"
+            plugin.parent.mkdir(parents=True)
+            plugin.write_text("x", encoding="utf-8")
+            self.assertEqual(packages.artifacts(entry), ["plugins/engram.ts"])
 
     def test_release_archives_require_the_exact_member(self):
         buffer = io.BytesIO()

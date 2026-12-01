@@ -55,6 +55,41 @@ def _fresh_backup(config_dir):
         else: entry.unlink()
     return backup
 
+def _restore_fresh(config_dir, backup):
+    """Put the pre-install config back, byte for byte, after a failed --fresh rebuild."""
+    for entry in list(config_dir.iterdir()):
+        if entry.is_dir() and not entry.is_symlink(): shutil.rmtree(entry)
+        else: entry.unlink()
+    for entry in backup.iterdir():
+        target = config_dir / entry.name
+        if entry.is_dir() and not entry.is_symlink(): shutil.copytree(entry, target, symlinks=True)
+        else: shutil.copy2(entry, target, follow_symlinks=False)
+
+def _run_hooks(enabled, installed, manifest, target):
+    records = {}
+    try:
+        for package in enabled:
+            if not package.get("post_install"): continue
+            ident = package["id"]
+            _progress(f"post_install: {ident}")
+            try:
+                records[ident] = packages._post_install(package, target)
+            except packages.PackageError as exc:
+                records[ident] = getattr(exc, "artifacts", ([], []))
+                raise
+    finally:
+        changed = False
+        for ident, (touched, servers) in records.items():
+            entry = installed.get(ident)
+            if entry is None: continue
+            paths_created = sorted(set(entry.get("artifacts") or []) | set(touched))
+            servers_created = sorted(set(entry.get("hook_servers") or []) | set(servers))
+            if touched and entry.get("artifacts") != paths_created:
+                entry["artifacts"] = paths_created; changed = True
+            if servers and entry.get("hook_servers") != servers_created:
+                entry["hook_servers"] = servers_created; changed = True
+        if changed: catalog.save_manifest(paths.data_dir(), manifest)
+
 def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=False):
     config_dir = paths.config_dir()
     config_dir.mkdir(parents=True, exist_ok=True)
@@ -66,6 +101,7 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
     stale = [installed.pop(ident) for ident in set(installed) - enabled_ids]
     remove_plugins = {entry["plugin"] for entry in stale if entry.get("plugin")}
     remove_servers = {entry["mcp"] for entry in stale if entry.get("mcp")}
+    remove_servers |= {name for entry in stale for name in entry.get("hook_servers") or []}
     if not fresh: packages.migrate_providers(config_dir)
     staged = []
     for package in enabled:
@@ -74,51 +110,61 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
                 and packages.present(package, installed.get(ident, {}))): continue
         refresh = update_mode and (update_all or package["kind"] != "skill")
         _progress(f"{'update' if update_mode else 'install'}: {ident}")
-        installed[ident] = packages.stage(package, lock, target, previous=installed.get(ident),
-                                          refresh=refresh, fresh=fresh,
-                                          refresh_skill=update_all or not update_mode)
-        staged.append(installed[ident])
+        previous = installed.get(ident)
+        entry = packages.stage(package, lock, target, previous=previous, refresh=refresh,
+                               fresh=fresh, refresh_skill=update_all or not update_mode)
+        for key in ("artifacts", "hook_servers"):
+            if previous and previous.get(key): entry.setdefault(key, previous[key])
+        installed[ident] = entry
+        staged.append(entry)
     backup = None
     if fresh:
         _progress("install: fresh backup")
         backup = _fresh_backup(config_dir)
-    for entry in stale:
-        packages.remove(entry, target)
-        _progress(f"removed {entry.get('kind')} package")
-    for entry in staged: packages.publish(entry)
-    for package in enabled:
-        if package.get("post_install"):
-            _progress(f"post_install: {package['id']}")
-            packages._post_install(package, target)
+    # A failed hook restores the config after a destructive --fresh rebuild; a normal install
+    # keeps the merged config, reports the error and leaves the pre-merge backup in place.
+    try:
+        for entry in stale:
+            packages.remove(entry, target)
+            _progress(f"removed {entry.get('kind')} package")
+        for entry in staged: packages.publish(entry)
 
-    values = env.parse()
-    plugins, servers, disable, catalog_disabled = {}, {}, set(), set()
-    for package in enabled:
-        mcp, ident = package.get("mcp") or {}, package["id"]
-        if package["kind"] == "npm-plugin":
-            plugins[package["package"]] = f"{package['package']}@{catalog.version_of(package, lock)}"
-        elif mcp:
-            servers[mcp["name"]] = _server(package, installed.get(ident, {}), target)
-            if mcp.get("disabled"): catalog_disabled.add(mcp["name"])
-            missing = [name for name in package.get("env", []) if not env.present(name, values)]
-            if missing:
-                disable.add(mcp["name"])
-                for name in missing: _progress(f"{ident}: {name} is not set; {mcp['name']} stays disabled")
-    enable = set(manifest.get("env_disabled", [])) - disable - catalog_disabled
-    manifest["env_disabled"] = sorted(disable)
+        values = env.parse()
+        plugins, servers, disable, catalog_disabled = {}, {}, set(), set()
+        for package in enabled:
+            mcp, ident = package.get("mcp") or {}, package["id"]
+            if package["kind"] == "npm-plugin":
+                plugins[package["package"]] = f"{package['package']}@{catalog.version_of(package, lock)}"
+            elif mcp:
+                servers[mcp["name"]] = _server(package, installed.get(ident, {}), target)
+                if mcp.get("disabled"): catalog_disabled.add(mcp["name"])
+                missing = [name for name in package.get("env", []) if not env.present(name, values)]
+                if missing:
+                    disable.add(mcp["name"])
+                    for name in missing: _progress(f"{ident}: {name} is not set; {mcp['name']} stays disabled")
+        enable = set(manifest.get("env_disabled", [])) - disable - catalog_disabled
+        manifest["env_disabled"] = sorted(disable)
 
-    config_file = config.find_config(config_dir)
-    if not fresh: paths.backup_file(config_file, paths.data_dir() / "workkit-backups", _stamp())
-    if config.update_config(config_file, plugins=plugins, servers=servers, remove_plugins=remove_plugins,
-                            remove_servers=remove_servers, disable=disable, enable=enable):
-        _progress("config: updated")
-    if fresh or not update_mode or update_all:
-        value = config.read_config(config_file)
-        text = config.render_agents(root / "setup", target, config.active_instructions(enabled, value))
-        if config.apply_agents(config_dir, text, paths.data_dir() / "workkit-backups", _stamp()):
-            _progress("AGENTS.md: updated")
-    catalog.save_manifest(paths.data_dir(), manifest)
-    for note in packages.migrate(): _progress(note)
+        config_file = config.find_config(config_dir)
+        # Snapshot the user's pre-merge config; hooks run later and must not leak into it.
+        if not fresh: paths.backup_file(config_file, paths.data_dir() / "workkit-backups", _stamp())
+        if config.update_config(config_file, plugins=plugins, servers=servers, remove_plugins=remove_plugins,
+                                remove_servers=remove_servers, disable=disable, enable=enable):
+            _progress("config: updated")
+        if fresh or not update_mode or update_all:
+            value = config.read_config(config_file)
+            text = config.render_agents(root / "setup", target, config.active_instructions(enabled, value))
+            if config.apply_agents(config_dir, text, paths.data_dir() / "workkit-backups", _stamp()):
+                _progress("AGENTS.md: updated")
+        catalog.save_manifest(paths.data_dir(), manifest)
+        for note in packages.migrate(): _progress(note)
+        _run_hooks(enabled, installed, manifest, target)
+    except BaseException:
+        if backup is not None:
+            try: _restore_fresh(config_dir, backup)
+            except OSError as exc: _progress(f"install: could not restore the previous config: {exc}")
+            else: _progress("install: restored the previous config")
+        raise
     if backup is not None: _progress(f"fresh backup: {backup}")
 
 def _install_or_update(args, target, update):
@@ -170,7 +216,9 @@ def _check(target):
         for name in package.get("env", []):
             if not env.present(name, values): lines.append(f"  {name}: missing (the MCP stays disabled)")
     for ident in sorted(set(manifest["installed"]) - {package["id"] for package in enabled}):
-        lines.append(f"{ident}: pending removal")
+        leftovers = packages.artifacts(manifest["installed"][ident])
+        suffix = f" ({', '.join(leftovers)})" if leftovers else ""
+        lines.append(f"{ident}: pending removal{suffix}")
     lines.append("result: incomplete" if failures else "result: ok")
     print("\n".join(lines))
     return 1 if failures else 0
@@ -256,9 +304,7 @@ def main(argv=None):
         else: return _uninstall(args, target)
     except (catalog.CatalogError, config.ConfigError, env.EnvironmentError,
             packages.PackageError, OSError, subprocess.CalledProcessError) as exc:
-        try: message = env.redact(str(exc), env.parse())
-        except env.EnvironmentError: message = str(exc)
-        print(f"workkit {args.command}: {message}", file=sys.stderr)
+        print(f"workkit {args.command}: {env.redact(str(exc))}", file=sys.stderr)
         return 1
     return 0
 
