@@ -1,0 +1,244 @@
+import tests  # noqa: F401  (registers this checkout's src/ as the workkit package)
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from workkit import catalog, cli, paths
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.sandbox = Path(self.temporary.name)
+        patcher = mock.patch.dict(os.environ, {}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        paths.sandbox(self.sandbox)
+        self.repo = self.sandbox / "repo"
+        self.repo.mkdir()
+        for name in ("requirements.json", "requirements-lock.json", ".env.example"):
+            shutil.copy2(ROOT / name, self.repo / name)
+        shutil.copytree(ROOT / "setup" / "instructions", self.repo / "setup" / "instructions")
+        shutil.copytree(ROOT / "setup" / "skills", self.repo / "setup" / "skills")
+        os.environ["WORKKIT_REPO_ROOT"] = str(self.repo)
+        self.calls = []
+
+    def _fake_stage(self, package, lock, target, *, previous=None, refresh=False,
+                    fresh=False, refresh_skill=True):
+        self.calls.append((package["id"], refresh, refresh_skill, fresh))
+        entry = {"kind": package["kind"], "version": catalog.version_of(package, lock)}
+        if package["kind"] == "npm-plugin":
+            entry["plugin"] = package["package"]
+        if package.get("mcp"):
+            entry["mcp"] = package["mcp"]["name"]
+        if package.get("local_skill"):
+            entry["skill"] = package["local_skill"]
+        if package["kind"] == "skill":
+            entry["skill"] = package["id"]
+        return entry
+
+    def _fake_publish(self, entry):
+        if entry.get("skill"):
+            path = paths.config_dir() / "skills" / entry["skill"] / "SKILL.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+
+    def _run(self, *arguments):
+        with mock.patch("workkit.cli.packages.stage", side_effect=self._fake_stage), \
+             mock.patch("workkit.cli.packages.publish", side_effect=self._fake_publish), \
+             mock.patch("workkit.cli.packages.resolve", side_effect=lambda root, req, lock, **kw: lock), \
+             mock.patch("workkit.cli.env.apply") as apply:
+            code = cli.main([*arguments, "--sandbox", str(self.sandbox)])
+        self.apply = apply
+        return code
+
+    def test_help_lists_four_commands_and_hides_dev_flags(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            cli.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        text = output.getvalue()
+        for name in ("install", "update", "check", "uninstall"):
+            self.assertIn(name, text)
+        for hidden in ("--sandbox", "--dry-run", "--data-root", "--platform", "--env-file", "sync"):
+            self.assertNotIn(hidden, text)
+
+    def test_install_writes_the_native_layout_and_filters_agents(self):
+        self.assertEqual(self._run("install"), 0)
+        self.apply.assert_called_once_with({})
+        config_dir = paths.config_dir()
+        value = json.loads((config_dir / "opencode.json").read_text(encoding="utf-8"))
+        self.assertIn("@dietrichgebert/ponytail@5.3.3", value["plugins"])
+        self.assertFalse(any("x-workkit" in str(entry) or "x-custom-providers" in str(entry)
+                             for entry in value["plugins"]))
+        self.assertTrue(value["mcp"]["servers"]["exa"]["disabled"])
+        self.assertTrue(value["mcp"]["servers"]["x_forum_4pda"]["disabled"])
+        self.assertFalse(value["mcp"]["servers"]["engram"].get("disabled"))
+        agents = (config_dir / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("components/ponytail.md", agents)
+        self.assertNotIn("components/markitdown.md", agents)
+        self.assertTrue((config_dir / "skills" / "x-playwright-cli" / "SKILL.md").is_file())
+        manifest = catalog.load_manifest(paths.data_dir())
+        enabled = {package["id"] for package in catalog.enabled(catalog.load_requirements(self.repo))}
+        self.assertEqual(set(manifest["installed"]), enabled)
+        self.assertEqual(len(self.calls), len(enabled))
+
+    def test_fresh_stage_failure_leaves_the_config_untouched(self):
+        config_dir = paths.config_dir()
+        config_dir.mkdir(parents=True)
+        (config_dir / "notes.txt").write_text("old", encoding="utf-8")
+        (config_dir / "opencode.json").write_text('{"model":"mine"}', encoding="utf-8")
+        with mock.patch("workkit.cli.packages.stage", side_effect=OSError("network")), \
+             mock.patch("workkit.cli.packages.resolve", side_effect=lambda root, req, lock, **kw: lock), \
+             mock.patch("workkit.cli.env.apply"):
+            code = cli.main(["install", "--fresh", "--sandbox", str(self.sandbox)])
+        self.assertEqual(code, 1)
+        self.assertTrue((config_dir / "notes.txt").is_file())
+        self.assertEqual(json.loads((config_dir / "opencode.json").read_text())["model"], "mine")
+        self.assertEqual(list(config_dir.parent.glob("opencode_backup_*")), [])
+
+    def test_fresh_keeps_service_files_and_backs_up_everything(self):
+        config_dir = paths.config_dir()
+        config_dir.mkdir(parents=True)
+        (config_dir / ".env").write_text("A=1\n", encoding="utf-8")
+        for name in ("service.json", "cli.json", "tui.json"):
+            (config_dir / name).write_text("{}", encoding="utf-8")
+        (config_dir / "notes.txt").write_text("old", encoding="utf-8")
+        (config_dir / "opencode.json").write_text('{"model":"mine"}', encoding="utf-8")
+        (config_dir / "plugins" / "old").mkdir(parents=True)
+        (config_dir / "plugins" / "old" / "package.json").write_text("{}", encoding="utf-8")
+        (config_dir / "skills" / "old").mkdir(parents=True)
+        (config_dir / "skills" / "old" / "SKILL.md").write_text("old", encoding="utf-8")
+        self.assertEqual(self._run("install", "--fresh"), 0)
+        self.assertTrue((config_dir / ".env").exists())
+        for name in ("service.json", "cli.json", "tui.json"):
+            self.assertTrue((config_dir / name).exists())
+        self.assertFalse((config_dir / "notes.txt").exists())
+        self.assertNotIn("model", json.loads((config_dir / "opencode.json").read_text(encoding="utf-8")))
+        backups = list(config_dir.parent.glob("opencode_backup_*"))
+        self.assertEqual(len(backups), 1)
+        for name in (".env", "service.json", "cli.json", "tui.json", "notes.txt", "opencode.json"):
+            self.assertTrue((backups[0] / name).is_file(), name)
+        self.assertTrue((backups[0] / "plugins" / "old" / "package.json").is_file())
+        self.assertTrue((backups[0] / "skills" / "old" / "SKILL.md").is_file())
+        self.assertFalse((config_dir / "plugins" / "old").exists())
+        self.assertTrue((config_dir / "skills" / "x-playwright-cli" / "SKILL.md").is_file())
+        self.assertTrue(all(call[3] for call in self.calls))
+        enabled = {package["id"] for package in catalog.enabled(catalog.load_requirements(self.repo))}
+        self.assertEqual(len(self.calls), len(enabled))
+
+    def test_update_leaves_skills_and_agents_alone_unless_all(self):
+        self.assertEqual(self._run("install"), 0)
+        agents = paths.config_dir() / "AGENTS.md"
+        agents.write_text("sentinel", encoding="utf-8")
+        self.calls.clear()
+        self.assertEqual(self._run("update"), 0)
+        self.assertNotIn("grilling", [call[0] for call in self.calls])
+        self.assertEqual(agents.read_text(encoding="utf-8"), "sentinel")
+        self.calls.clear()
+        self.assertEqual(self._run("update", "--all"), 0)
+        self.assertIn("grilling", [call[0] for call in self.calls if call[1]])
+        self.assertNotEqual(agents.read_text(encoding="utf-8"), "sentinel")
+
+    def _populate(self):
+        target = paths.detect_platform()
+        requirements = catalog.load_requirements(self.repo)
+        lock = catalog.load_lock(self.repo)
+        config_dir, data, binaries = paths.config_dir(), paths.data_dir(), paths.bin_dir()
+        for directory in (config_dir, data, binaries):
+            directory.mkdir(parents=True, exist_ok=True)
+        manifest = {"installed": {}, "env_disabled": []}
+        value = {"plugins": [], "mcp": {"servers": {}}}
+        for package in catalog.enabled(requirements):
+            ident, kind = package["id"], package["kind"]
+            entry = {"kind": kind}
+            version = catalog.version_of(package, lock)
+            if kind == "npm-plugin":
+                entry.update(version=version, plugin=package["package"])
+                value["plugins"].append(f"{package['package']}@{version}")
+            elif kind == "local-plugin":
+                entry["version"] = version
+                plugin = config_dir / "plugins" / ident / "package.json"
+                plugin.parent.mkdir(parents=True)
+                plugin.write_text("{}", encoding="utf-8")
+            elif kind in ("release", "uv-mcp", "npm-cli"):
+                name = package["bin"] + (".exe" if target.platform == "windows" else "")
+                entry.update(version=version, bin=name)
+                (binaries / name).write_text("x", encoding="utf-8")
+                if kind == "npm-cli":
+                    entry["npm"] = f"npm/{ident}"
+                    (data / "npm" / ident / "node_modules").mkdir(parents=True)
+                    if package.get("local_skill"):
+                        entry["skill"] = package["local_skill"]
+                        path = config_dir / "skills" / package["local_skill"] / "SKILL.md"
+                        path.parent.mkdir(parents=True)
+                        path.write_text("x", encoding="utf-8")
+            elif kind == "skill":
+                entry["commit"] = version
+                entry["skill"] = ident
+                skill = config_dir / "skills" / ident / "SKILL.md"
+                skill.parent.mkdir(parents=True)
+                skill.write_text("x", encoding="utf-8")
+            elif kind == "local-mcp":
+                entry["script"] = f"mcp/{package['script']}"
+                script = data / "mcp" / package["script"]
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text("x", encoding="utf-8")
+                entry["mcp"] = package["mcp"]["name"]
+            elif kind == "remote-mcp":
+                entry["mcp"] = package["mcp"]["name"]
+            if package.get("mcp"):
+                value["mcp"]["servers"][package["mcp"]["name"]] = {
+                    "type": "local", "command": ["x"],
+                    "disabled": bool(package["mcp"].get("disabled")),
+                }
+            manifest["installed"][ident] = entry
+        (config_dir / "AGENTS.md").write_text("x", encoding="utf-8")
+        (config_dir / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
+        catalog.save_manifest(data, manifest)
+        return binaries / ("engram.exe" if target.platform == "windows" else "engram")
+
+    def test_check_reports_ok_then_a_missing_binary_or_server(self):
+        engine = self._populate()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self._run("check"), 0)
+            engine.unlink()
+            self.assertEqual(self._run("check"), 1)
+            engine.write_text("x", encoding="utf-8")
+            value = json.loads((paths.config_dir() / "opencode.json").read_text(encoding="utf-8"))
+            del value["mcp"]["servers"]["engram"]
+            (paths.config_dir() / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
+            self.assertEqual(self._run("check"), 1)
+
+    def test_empty_sandbox_is_rejected(self):
+        self.assertEqual(cli.main(["check", "--sandbox", ""]), 1)
+
+    def test_uninstall_keeps_the_config_and_removes_workkit_state(self):
+        self.assertEqual(self._run("install"), 0)
+        data = paths.data_dir()
+        (data / "workkit-backups" / "x").mkdir(parents=True)
+        clone = paths.cache_root()
+        (clone / ".git").mkdir(parents=True)
+        with mock.patch("workkit.cli._dirty", return_value=True):
+            self.assertEqual(self._run("uninstall"), 1)
+        with mock.patch("workkit.cli._uninstall_cli") as uninstall_cli, \
+             mock.patch("workkit.cli.paths.repo_root", side_effect=AssertionError("must not clone")):
+            self.assertEqual(self._run("uninstall", "--force"), 0)
+        uninstall_cli.assert_called_once()
+        self.assertFalse((data / "workkit-manifest.json").exists())
+        self.assertFalse((data / "workkit-backups").exists())
+        self.assertFalse(clone.exists())
+        self.assertTrue((paths.config_dir() / "opencode.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

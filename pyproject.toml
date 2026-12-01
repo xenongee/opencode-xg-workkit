@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opencode-workkit"
+version = "0.1.0"
+description = "Install an OpenCode V2 environment from requirements.json"
+requires-python = ">=3.12"
+dependencies = ["jsonc-document==2026.10.15"]
+
+[project.scripts]
+workkit = "workkit.cli:main"
+
+[tool.setuptools]
+packages = ["workkit"]
+package-dir = {"workkit" = "src"}
