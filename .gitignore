@@ -1,0 +1,32 @@
+# Local tooling state.
+/.opencode
+node_modules/
+__pycache__/
+*.py[cod]
+
+# Local OpenCode config and auth files.
+opencode.local.*
+opencode.json
+opencode.jsonc
+auth.json
+.netrc
+
+# Environment files; keep safe examples/templates trackable.
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Build output is never a source.
+/build/
+/dist/
+/.dist/
+*.egg-info/
+/.venv/
+/.ruff_cache/
+
+# Local development queue and taskmd CLI config; not part of a release.
+.taskmd.yaml
+
+# Local planning notes, tasks and specs written by sessions; not part of a release.
+/docs/
