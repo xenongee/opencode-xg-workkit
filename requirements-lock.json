@@ -1,0 +1,454 @@
+{
+  "npm": {
+    "ponytail": {
+      "version": "5.3.3"
+    },
+    "jscpd": {
+      "version": "5.4.3"
+    },
+    "playwright-cli": {
+      "version": "0.1.25"
+    },
+    "x-custom-providers": {
+      "sdk_version": "2.4.3"
+    },
+    "x-workkit": {
+      "sdk_version": "2.4.3"
+    },
+    "rea": {
+      "version": "7.0.0"
+    }
+  },
+  "pypi": {
+    "duckduckgo": {
+      "version": "0.7.0"
+    },
+    "markitdown-mcp": {
+      "version": "0.0.1a8"
+    }
+  },
+  "releases": {
+    "engram": {
+      "tag": "v3.7.2",
+      "assets": {
+        "linux-x86_64": {
+          "url": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_amd64.tar.gz",
+          "sha256": "8db9d5db1c1574b8b830aac4ffbe86c024014aed6b9a3f0406ac3361a152cdf0"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_arm64.tar.gz",
+          "sha256": "cdbbcb68d3e842d3e52e27edccef55e6fe98ce3cdbc90cd79894323b029efb50"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_windows_amd64.zip",
+          "sha256": "515a716ce966202058d4b9f310626fde72583cfc64ccefbf0dcc81456260089c"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_windows_arm64.zip",
+          "sha256": "01e4f5dab2f941cf810d1373e7c6998c014499bee9c2d5783e34da94c70ac7f2"
+        }
+      }
+    },
+    "codebase-memory-mcp": {
+      "tag": "v0.12.1",
+      "assets": {
+        "linux-x86_64": {
+          "url": "https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1/codebase-memory-mcp-linux-amd64.tar.gz",
+          "sha256": "8453015145f072c1b9b019cbdd02cea8cc6f18cc5e116036dd20992631c638c7"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1/codebase-memory-mcp-linux-arm64.tar.gz",
+          "sha256": "8575f126092660b93b170bdc2e06f3ef2dd28d3cc49ad6d0895dc3e4767219cd"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1/codebase-memory-mcp-windows-amd64.zip",
+          "sha256": "4e4e0f16b45233af5c757a1fcbe3c3b16e9056375b1fbe2ce020b6de75dedcc0"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1/codebase-memory-mcp-windows-arm64.zip",
+          "sha256": "934ab6bd67a76c6ebd9e110d87b7090ffd629919bedaeddabe5a19175038b063"
+        }
+      }
+    },
+    "taskmd": {
+      "tag": "v0.8.1",
+      "assets": {
+        "linux-x86_64": {
+          "url": "https://github.com/driangle/taskmd/releases/download/v0.8.1/taskmd-v0.8.1-linux-amd64.tar.gz",
+          "sha256": "4a626abe0e60d6ba2a0c4eddf52cd2de55047ea9850b07df6d3509634c80352f"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/driangle/taskmd/releases/download/v0.8.1/taskmd-v0.8.1-linux-arm64.tar.gz",
+          "sha256": "bfaf036ed46276873589b38a03983f7ec5abc8e26453a90ae8e35cddf088276a"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/driangle/taskmd/releases/download/v0.8.1/taskmd-v0.8.1-windows-amd64.zip",
+          "sha256": "69db2652c4baf458d982e5e0d36468553bdaa091cb7da80645f81910fe09497d"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/driangle/taskmd/releases/download/v0.8.1/taskmd-v0.8.1-windows-arm64.zip",
+          "sha256": "ee51f2ddddc3149ea324aecaedb76083a4daee9d6db9dad1c4f67ff4cde87da9"
+        }
+      }
+    },
+    "ast-grep": {
+      "tag": "0.51.3",
+      "assets": {
+        "linux-x86_64": {
+          "url": "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-unknown-linux-gnu.zip",
+          "sha256": "22803eb0c5bf83164fb7fd76d4721d355ecf0c8466ef47342c1ec7d80897ca47"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-aarch64-unknown-linux-gnu.zip",
+          "sha256": "5b44fd68e78744934b359b07badce347d4197ed50b341d50f1f99d056ecedb08"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-pc-windows-msvc.zip",
+          "sha256": "1f27ff60ee033bdfe5d7ea781a869e410b2d882d6c84a6afea8280fc4bbf0716"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-aarch64-pc-windows-msvc.zip",
+          "sha256": "6a0f389cd8bbf15ff29231fedf728c08e1be414ffc88389d03732415c4110c5e"
+        }
+      }
+    }
+  },
+  "skills": {
+    "grilling": {
+      "repo": "mattpocock/skills",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/productivity/grilling/SKILL.md",
+          "sha256": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/productivity/grilling/agents/openai.yaml",
+          "sha256": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/LICENSE",
+          "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+        }
+      }
+    },
+    "diagnosing-bugs": {
+      "repo": "mattpocock/skills",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/diagnosing-bugs/SKILL.md",
+          "sha256": "849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/diagnosing-bugs/agents/openai.yaml",
+          "sha256": "3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b"
+        },
+        "scripts/hitl-loop.template.sh": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/diagnosing-bugs/scripts/hitl-loop.template.sh",
+          "sha256": "35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/LICENSE",
+          "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+        }
+      }
+    },
+    "bro": {
+      "repo": "cursor/plugins",
+      "commit": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/cursor/plugins/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/bro/SKILL.md",
+          "sha256": "aa329d0ceeeecb6822a7174ad76bb07a7826a3c52ceb6a588dec4138815084bb"
+        }
+      }
+    },
+    "git-workflow-and-versioning": {
+      "repo": "addyosmani/agent-skills",
+      "commit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/skills/git-workflow-and-versioning/SKILL.md",
+          "sha256": "d77c955f57cfafde73efb7641ed9a478ffaa0f61c0f31bd9fe87317702f1b60d"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/LICENSE",
+          "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7"
+        }
+      }
+    },
+    "code-simplification": {
+      "repo": "addyosmani/agent-skills",
+      "commit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/skills/code-simplification/SKILL.md",
+          "sha256": "e13b433345e6bf425c3625442ac1b3507b371c18d7ea3e3db822da7a7f742a29"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/LICENSE",
+          "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7"
+        }
+      }
+    },
+    "api-and-interface-design": {
+      "repo": "addyosmani/agent-skills",
+      "commit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/skills/api-and-interface-design/SKILL.md",
+          "sha256": "cc5e2166c484b2c297e8253f56e7525e5031f81d66101ca4e760ef378ea6bad0"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/addyosmani/agent-skills/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74/LICENSE",
+          "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7"
+        }
+      }
+    },
+    "prototype": {
+      "repo": "mattpocock/skills",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "files": {
+        "LOGIC.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/prototype/LOGIC.md",
+          "sha256": "f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/prototype/SKILL.md",
+          "sha256": "714de632d116bb73f65cdb5a882db15b9369a6713b9a47c0fad827848f0bfbe3"
+        },
+        "UI.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/prototype/UI.md",
+          "sha256": "723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/prototype/agents/openai.yaml",
+          "sha256": "5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/LICENSE",
+          "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+        }
+      }
+    },
+    "frontend-design": {
+      "repo": "anthropics/skills",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "files": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/frontend-design/LICENSE.txt",
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/frontend-design/SKILL.md",
+          "sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3"
+        }
+      }
+    },
+    "security-threat-model": {
+      "repo": "openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "files": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/LICENSE.txt",
+          "sha256": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/SKILL.md",
+          "sha256": "1283c0dd62a8104d9edda4583569b5d8510b4ddaa45120687c999250fd96bad2"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/agents/openai.yaml",
+          "sha256": "3319b59736312abceca614e341c0e59cae47263e3b58a22b2b5ddf1e5fc8c227"
+        },
+        "references/prompt-template.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/references/prompt-template.md",
+          "sha256": "81a59aa3fb3ac3a739d6a26ab38e4015965f215581ee54becef21a2b121ec29b"
+        },
+        "references/security-controls-and-assets.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/references/security-controls-and-assets.md",
+          "sha256": "d536cfa9acad2523dc39134bcf33b9566c29dd9a57b407cbc9901637230c6b98"
+        }
+      }
+    },
+    "security-best-practices": {
+      "repo": "openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "files": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/LICENSE.txt",
+          "sha256": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/SKILL.md",
+          "sha256": "7b3dae1ffc5434d890f3c65c8f552af52d0307fab3b35dec13013c9ca3844c4f"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/agents/openai.yaml",
+          "sha256": "6e9c6f2edce448eb2b589f81ad6e3f722665021785513bcbfd0bf7b86b529171"
+        },
+        "references/golang-general-backend-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/golang-general-backend-security.md",
+          "sha256": "a73c47c34497b120672d48411fe51dc90d426a571801a0b3f649e2ce4ec658b4"
+        },
+        "references/javascript-express-web-server-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-express-web-server-security.md",
+          "sha256": "427835cbb5be7ba96172ea6ca9af80ddd4419c833e9ebf870996740c80d8406c"
+        },
+        "references/javascript-general-web-frontend-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-general-web-frontend-security.md",
+          "sha256": "3a7bc7b3f6e7ff043db9dbaa8933894d7a19d987d0607e4ddae5d70184a63d63"
+        },
+        "references/javascript-jquery-web-frontend-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-jquery-web-frontend-security.md",
+          "sha256": "bcbad2fa6c2a02709e47e889e70102c76886bf36bc798624d27db570eccf40da"
+        },
+        "references/javascript-typescript-nextjs-web-server-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-typescript-nextjs-web-server-security.md",
+          "sha256": "71c773f7a97ce60c853adfa100b3d88b3b7bc4c6b8acaef1432ffabd923ee182"
+        },
+        "references/javascript-typescript-react-web-frontend-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-typescript-react-web-frontend-security.md",
+          "sha256": "d3030c0f24bddb56b9bbb91bbec1ee49eb7778bce4d3e0297b2641b2fc6b0d9c"
+        },
+        "references/javascript-typescript-vue-web-frontend-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/javascript-typescript-vue-web-frontend-security.md",
+          "sha256": "77c6a747f9f17e3df03aad0fcb20d99ac7898001b81aef8b80908e45ac14a688"
+        },
+        "references/python-django-web-server-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/python-django-web-server-security.md",
+          "sha256": "4fb69b5d45f10e588d1a8c35cdc5f59e18910f6b46a93e2d342d90f286f8dfd2"
+        },
+        "references/python-fastapi-web-server-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/python-fastapi-web-server-security.md",
+          "sha256": "7383c7f4fc271190b05e562ada7e825982a2c76b6c79a9f95a1da7687b65a616"
+        },
+        "references/python-flask-web-server-security.md": {
+          "url": "https://raw.githubusercontent.com/openai/skills/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/references/python-flask-web-server-security.md",
+          "sha256": "9606d69190c04c167fdeac57e61297547a57b0542fd89dede36f355970446929"
+        }
+      }
+    },
+    "mcp-builder": {
+      "repo": "anthropics/skills",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "files": {
+        "LICENSE.txt": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/LICENSE.txt",
+          "sha256": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/SKILL.md",
+          "sha256": "b483b56d6673134497e45489c317f26ae0f1429c194db0297e43073e17e6748c"
+        },
+        "reference/evaluation.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/reference/evaluation.md",
+          "sha256": "8c99479f8a2d22a636c38e274537aac3610879e26f34e0709825077c4576f427"
+        },
+        "reference/mcp_best_practices.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/reference/mcp_best_practices.md",
+          "sha256": "80fb4369a349447cf18ecdd7494fe7938b6065377e9f08c077cec411093a3007"
+        },
+        "reference/node_mcp_server.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/reference/node_mcp_server.md",
+          "sha256": "ee3c95d812e450f6168b734390d0c9ef6f8ebeef041d73a122c972dfbd4d476a"
+        },
+        "reference/node_mcp_server_v2.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/reference/node_mcp_server_v2.md",
+          "sha256": "49b2fe48f33910b743ae3a56353fffa5d5f252f531053f24f2da4e5914c0d3aa"
+        },
+        "reference/python_mcp_server.md": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/reference/python_mcp_server.md",
+          "sha256": "2da52f77e675191014ca2e146a4b95aa04d0ca7dd7e2b100322df15ade685e80"
+        },
+        "scripts/connections.py": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/scripts/connections.py",
+          "sha256": "9403668a2041568772082a8b334122c1f88daf0541fb393af4522d0094a47a6e"
+        },
+        "scripts/evaluation.py": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/scripts/evaluation.py",
+          "sha256": "49ed1d17cdce5da101b210197740713f49b935c29d4f339542a14b132658e6f7"
+        },
+        "scripts/example_evaluation.xml": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/scripts/example_evaluation.xml",
+          "sha256": "9272b348ddcc4b06ba562367ccd0770e018158c0068ac5116d5e34aaeff8777a"
+        },
+        "scripts/requirements.txt": {
+          "url": "https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/mcp-builder/scripts/requirements.txt",
+          "sha256": "d5d7558b2368ecea9dfeed7d1fbc71ee9e0750bebd1282faa527d528a344c3c7"
+        }
+      }
+    },
+    "egm-drift-report": {
+      "repo": "google/elephant-goldfish-model",
+      "commit": "d306fb1fe813115d2ee5da11abb3fc949f4962ee",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/skills/egm-drift-report/SKILL.md",
+          "sha256": "c000ffe2e77a9fe74ee6915b314e1547337c95c79a19014c44fd976dc6511476"
+        },
+        "TEST.md": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/skills/egm-drift-report/TEST.md",
+          "sha256": "2ea7bf6d3ca5dab25f65ba923a24cceb98ad33b231d210d79a6f869b69ab6699"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/skills/egm-drift-report/agents/openai.yaml",
+          "sha256": "b54c32c1badc9a73e507f097377324dc31f2839cfef9c426d4dba1c622d5673c"
+        },
+        "assets/icon.svg": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/skills/egm-drift-report/assets/icon.svg",
+          "sha256": "47bc4ecbe493f4454f9b7642f42de9fe41f8a93cbb86aa3ffbb5d58532ea0e2d"
+        },
+        "test_scenarios.yaml": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/skills/egm-drift-report/test_scenarios.yaml",
+          "sha256": "e688d8129d32bc90ad23a86da017175036695fa0872a04dbce591a890ea70788"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/google/elephant-goldfish-model/d306fb1fe813115d2ee5da11abb3fc949f4962ee/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      }
+    },
+    "untangle-codebase": {
+      "repo": "caldoai/skills",
+      "commit": "d5b68dace378219890d821adb3685538e2c69b04",
+      "files": {
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/caldoai/skills/d5b68dace378219890d821adb3685538e2c69b04/skills/untangle-codebase/SKILL.md",
+          "sha256": "b4eb6b5130c38ca04532601e99d2d174cf4faa4df520b5b7ba609e8707e55761"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/caldoai/skills/d5b68dace378219890d821adb3685538e2c69b04/LICENSE",
+          "sha256": "cbe11503c54a6eeecf65772e66fbbca7a37750bff9812c742b11dca47ceb539c"
+        }
+      }
+    },
+    "domain-modeling": {
+      "repo": "mattpocock/skills",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "files": {
+        "ADR-FORMAT.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/domain-modeling/ADR-FORMAT.md",
+          "sha256": "76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4"
+        },
+        "GLOSSARY-FORMAT.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/domain-modeling/GLOSSARY-FORMAT.md",
+          "sha256": "479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6"
+        },
+        "SKILL.md": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/domain-modeling/SKILL.md",
+          "sha256": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3"
+        },
+        "agents/openai.yaml": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/domain-modeling/agents/openai.yaml",
+          "sha256": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b"
+        },
+        "LICENSE": {
+          "url": "https://raw.githubusercontent.com/mattpocock/skills/fe3b143d813e0d9f0b22531e4e4c5f239745d643/LICENSE",
+          "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,225 @@
+{
+  "packages": [
+    {
+      "id": "ponytail",
+      "kind": "npm-plugin",
+      "package": "@dietrichgebert/ponytail",
+      "instructions": "ponytail"
+    },
+    {
+      "id": "engram",
+      "kind": "release",
+      "repo": "Gentleman-Programming/engram",
+      "asset": {"linux": "engram_{version}_linux_{arch}.tar.gz", "windows": "engram_{version}_windows_{arch}.zip"},
+      "bin": "engram",
+      "mcp": {"name": "engram", "args": ["mcp", "--tools=agent"]},
+      "instructions": "engram"
+    },
+    {
+      "id": "codebase-memory-mcp",
+      "kind": "release",
+      "repo": "DeusData/codebase-memory-mcp",
+      "asset": {"linux": "codebase-memory-mcp-linux-{arch}.tar.gz", "windows": "codebase-memory-mcp-windows-{arch}.zip"},
+      "bin": "codebase-memory-mcp",
+      "mcp": {"name": "codebase_memory", "args": []},
+      "instructions": "cbm"
+    },
+    {
+      "id": "context7",
+      "kind": "remote-mcp",
+      "mcp": {"name": "context7", "url": "https://mcp.context7.com/mcp", "headers": {}, "oauth": false}
+    },
+    {
+      "id": "gh_grep",
+      "kind": "remote-mcp",
+      "mcp": {"name": "gh_grep", "url": "https://mcp.grep.app", "headers": {}, "oauth": false}
+    },
+    {
+      "id": "taskmd",
+      "kind": "release",
+      "repo": "driangle/taskmd",
+      "asset": {"linux": "taskmd-{tag}-linux-{arch}.tar.gz", "windows": "taskmd-{tag}-windows-{arch}.zip"},
+      "archive_bin": {"linux": "taskmd-linux-{arch}", "windows": "taskmd-windows-{arch}.exe"},
+      "bin": "taskmd",
+      "instructions": "taskmd"
+    },
+    {
+      "id": "ast-grep",
+      "kind": "release",
+      "repo": "ast-grep/ast-grep",
+      "asset": {"linux": "app-{rust_arch}-unknown-linux-gnu.zip", "windows": "app-{rust_arch}-pc-windows-msvc.zip"},
+      "bin": "ast-grep",
+      "instructions": "ast-grep"
+    },
+    {
+      "id": "x-4pda",
+      "kind": "local-mcp",
+      "source": "setup/mcp/x-4pda/x-4pda.py",
+      "script": "4pda.py",
+      "deps": ["mcp>=1.6,<2", "httpx", "beautifulsoup4"],
+      "mcp": {"name": "x_forum_4pda", "disabled": true}
+    },
+    {
+      "id": "x-genius",
+      "kind": "local-mcp",
+      "source": "setup/mcp/x-genius/x-genius.py",
+      "script": "genius.py",
+      "deps": ["mcp>=1.6,<2", "httpx", "beautifulsoup4"],
+      "mcp": {"name": "x_genius", "disabled": true}
+    },
+    {
+      "id": "exa",
+      "kind": "remote-mcp",
+      "env": ["EXA_API_KEY"],
+      "mcp": {"name": "exa", "url": "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa,web_search_advanced_exa", "headers": {"x-api-key": "{env:EXA_API_KEY}"}, "oauth": false, "disabled": true}
+    },
+    {
+      "id": "tavily",
+      "kind": "remote-mcp",
+      "env": ["TAVILY_API_KEY"],
+      "mcp": {"name": "tavily", "url": "https://mcp.tavily.com/mcp/", "headers": {"Authorization": "Bearer {env:TAVILY_API_KEY}"}, "oauth": false, "disabled": true}
+    },
+    {
+      "id": "huggingface-remote",
+      "kind": "remote-mcp",
+      "env": ["HF_TOKEN"],
+      "mcp": {"name": "huggingface_remote", "url": "https://huggingface.co/mcp", "headers": {"Authorization": "Bearer {env:HF_TOKEN}"}, "oauth": false, "disabled": true}
+    },
+    {
+      "id": "duckduckgo",
+      "kind": "uv-mcp",
+      "package": "duckduckgo-mcp-server",
+      "bin": "duckduckgo-mcp-server",
+      "mcp": {"name": "duckduckgo", "args": ["--transport", "stdio"], "disabled": true}
+    },
+    {
+      "id": "jscpd",
+      "kind": "npm-cli",
+      "package": "jscpd",
+      "bin": "jscpd",
+      "instructions": "jscpd"
+    },
+    {
+      "id": "playwright-cli",
+      "kind": "npm-cli",
+      "package": "@playwright/cli",
+      "bin": "playwright-cli",
+      "local_skill": "x-playwright-cli",
+      "instructions": "playwright"
+    },
+    {
+      "id": "grilling",
+      "kind": "skill",
+      "repo": "mattpocock/skills",
+      "path": "skills/productivity/grilling"
+    },
+    {
+      "id": "diagnosing-bugs",
+      "kind": "skill",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/diagnosing-bugs"
+    },
+    {
+      "id": "bro",
+      "kind": "skill",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/bro"
+    },
+    {
+      "id": "git-workflow-and-versioning",
+      "kind": "skill",
+      "repo": "addyosmani/agent-skills",
+      "path": "skills/git-workflow-and-versioning"
+    },
+    {
+      "id": "code-simplification",
+      "kind": "skill",
+      "repo": "addyosmani/agent-skills",
+      "path": "skills/code-simplification"
+    },
+    {
+      "id": "api-and-interface-design",
+      "kind": "skill",
+      "repo": "addyosmani/agent-skills",
+      "path": "skills/api-and-interface-design"
+    },
+    {
+      "id": "x-custom-providers",
+      "kind": "local-plugin",
+      "preserve": ["providers.json"]
+    },
+    {
+      "id": "x-workkit",
+      "kind": "local-plugin"
+    },
+    {
+      "id": "prototype",
+      "kind": "skill",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/prototype"
+    },
+    {
+      "id": "frontend-design",
+      "kind": "skill",
+      "repo": "anthropics/skills",
+      "path": "skills/frontend-design"
+    },
+    {
+      "id": "security-threat-model",
+      "kind": "skill",
+      "repo": "openai/skills",
+      "path": "skills/.curated/security-threat-model"
+    },
+    {
+      "id": "security-best-practices",
+      "kind": "skill",
+      "repo": "openai/skills",
+      "path": "skills/.curated/security-best-practices"
+    },
+    {
+      "id": "markitdown-mcp",
+      "kind": "uv-mcp",
+      "package": "markitdown-mcp",
+      "bin": "markitdown-mcp",
+      "allow_prerelease": true,
+      "mcp": {"name": "markitdown", "args": [], "disabled": true},
+      "instructions": "markitdown"
+    },
+    {
+      "id": "mcp-builder",
+      "kind": "skill",
+      "repo": "anthropics/skills",
+      "path": "skills/mcp-builder",
+      "enabled": false
+    },
+    {
+      "id": "egm-drift-report",
+      "kind": "skill",
+      "repo": "google/elephant-goldfish-model",
+      "path": "skills/egm-drift-report",
+      "enabled": false
+    },
+    {
+      "id": "untangle-codebase",
+      "kind": "skill",
+      "repo": "caldoai/skills",
+      "path": "skills/untangle-codebase",
+      "enabled": false
+    },
+    {
+      "id": "domain-modeling",
+      "kind": "skill",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/domain-modeling",
+      "enabled": false
+    },
+    {
+      "id": "rea",
+      "kind": "npm-cli",
+      "package": "rea-agents",
+      "bin": "rea",
+      "enabled": false,
+      "mcp": {"name": "rea", "entry": "node_modules/rea-agents/scripts/rea.mjs", "args": ["mcp"]}
+    }
+  ]
+}
