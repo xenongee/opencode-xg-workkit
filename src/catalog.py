@@ -58,13 +58,20 @@ def _filename(value, label):
         raise CatalogError(f"{label} must be a single safe file name")
     return text
 
+def _relative(value, label):
+    text = _text(value, label)
+    if ("\\" in text or ":" in text or text.startswith("/")
+            or any(part in ("", ".", "..") for part in text.split("/"))):
+        raise CatalogError(f"{label} must be a safe relative path")
+    return text
+
 def _post_install(value, label):
     if not isinstance(value, list):
         raise CatalogError(f"{label} must be a list")
     for step in value:
         step = _object(step, f"{label} step")
-        if "run" not in step or set(step) - {"run", "timeout_secs", "allow_failure"}:
-            raise CatalogError(f"{label} step must define run and optional timeout_secs/allow_failure")
+        if "run" not in step or set(step) - {"run", "timeout_secs", "allow_failure", "creates"}:
+            raise CatalogError(f"{label} step must define run and optional timeout_secs/allow_failure/creates")
         run = step["run"]
         if isinstance(run, str):
             _text(run, f"{label} run")
@@ -75,6 +82,12 @@ def _post_install(value, label):
                 _text(command, f"{label} run")
         else:
             raise CatalogError(f"{label} run must be a string or a platform map")
+        if "creates" in step:
+            creates = step["creates"]
+            if not isinstance(creates, list) or not all(isinstance(item, str) and item for item in creates):
+                raise CatalogError(f"{label} creates must be a list of relative paths")
+            for relative in creates:
+                _relative(relative, f"{label} creates")
         if "timeout_secs" in step and (type(step["timeout_secs"]) is not int or step["timeout_secs"] <= 0):
             raise CatalogError(f"{label} timeout_secs must be a positive integer")
         if "allow_failure" in step and not isinstance(step["allow_failure"], bool):
@@ -157,7 +170,9 @@ def external(package):
 
 def _lock_paths(root):
     repo = Path(root) / "requirements-lock.json"
-    if paths.sandboxed() and Path(root).resolve() == Path(__file__).resolve().parents[1]:
+    dev = Path(__file__).resolve().parents[1]
+    managed = Path(root).resolve() == paths.cache_root().resolve()
+    if managed or (paths.sandboxed() and Path(root).resolve() == dev.resolve()):
         return paths.data_dir() / "requirements-lock.json", repo
     return repo, None
 
@@ -188,14 +203,17 @@ def version_of(package, lock):
 
 def load_manifest(directory):
     path = Path(directory) / "workkit-manifest.json"
-    if not path.exists(): return {"installed": {}, "env_disabled": []}
+    if not path.exists(): return {"installed": {}, "env_disabled": [], "catalog_disabled": []}
     data = _read(path, "workkit-manifest.json")
     installed, env_disabled = data.get("installed", {}), data.get("env_disabled", [])
+    catalog_disabled = data.get("catalog_disabled", [])
     if not isinstance(installed, dict) or not all(isinstance(i, dict) for i in installed.values()):
         raise CatalogError("workkit-manifest.json installed must map ids to objects")
     if not isinstance(env_disabled, list) or not all(isinstance(i, str) for i in env_disabled):
         raise CatalogError("workkit-manifest.json env_disabled must be a list of names")
-    return {"installed": installed, "env_disabled": env_disabled}
+    if not isinstance(catalog_disabled, list) or not all(isinstance(i, str) for i in catalog_disabled):
+        raise CatalogError("workkit-manifest.json catalog_disabled must be a list of names")
+    return {"installed": installed, "env_disabled": env_disabled, "catalog_disabled": catalog_disabled}
 
 def save_manifest(directory, manifest):
     text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"

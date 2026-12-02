@@ -38,8 +38,11 @@ def github_token():
     return None
 
 def _download(url, limit=16 * 1024 * 1024):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https":
+        raise PackageError(f"download refused: {url.split('?')[0]}")
     headers = {"User-Agent": "workkit", "Accept": "application/vnd.github+json"}
-    if url.startswith("https://api.github.com") and github_token():
+    if parsed.hostname == "api.github.com" and github_token():
         headers["Authorization"] = f"Bearer {github_token()}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=90) as response:
@@ -177,6 +180,11 @@ def _member(package, target, tag):
     return _expand(pattern, tag, arch, rust_arch) if pattern else package["bin"] + (".exe" if target.platform == "windows" else "")
 
 def _extract(body, url, member):
+    def read(stream):
+        data = stream.read(_ARCHIVE_LIMIT + 1)
+        if len(data) > _ARCHIVE_LIMIT:
+            raise PackageError(f"{member} exceeds the extraction limit")
+        return data
     try:
         if url.endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(body)) as archive:
@@ -186,13 +194,17 @@ def _extract(body, url, member):
                 info = matches[0]
                 if stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG):
                     raise PackageError(f"{member} is not a regular file")
-                return archive.read(info)
+                if info.file_size > _ARCHIVE_LIMIT:
+                    raise PackageError(f"{member} exceeds the extraction limit")
+                with archive.open(info) as stream: return read(stream)
         if url.endswith((".tar.gz", ".tgz")):
             with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as archive:
                 matches = [i for i in archive.getmembers()
                            if i.isfile() and i.name.rsplit("/", 1)[-1] == member]
                 if len(matches) != 1: raise PackageError(f"release must contain exactly one {member}")
-                return archive.extractfile(matches[0]).read()
+                if matches[0].size > _ARCHIVE_LIMIT:
+                    raise PackageError(f"{member} exceeds the extraction limit")
+                return read(archive.extractfile(matches[0]))
     except (KeyError, tarfile.TarError, zipfile.BadZipFile, OSError):
         raise PackageError(f"cannot extract {member} from the release archive") from None
     raise PackageError("unsupported release archive")
@@ -221,35 +233,13 @@ def present(package, entry):
 def _note(message):
     print(f"workkit: {message}", file=sys.stderr, flush=True)
 
-def _snapshot_plugins():
-    root = paths.config_dir() / "plugins"
-    snapshot = {}
-    if root.is_dir():
-        for item in root.rglob("*"):
-            if item.is_file() and not item.is_symlink():
-                try: details = item.stat()
-                except OSError: continue
-                snapshot[item.relative_to(paths.config_dir()).as_posix()] = (details.st_size, details.st_mtime_ns)
-    return snapshot
-
-def _snapshot_servers():
-    try:
-        value = config.read_config(config.find_config(paths.config_dir()))
-    except config.ConfigError:
-        return set()
-    return set((value.get("mcp") or {}).get("servers") or {})
-
-def _config_snapshot():
-    return _snapshot_plugins(), _snapshot_servers()
-
-def _config_delta(before):
-    plugins, servers = before
-    current = _snapshot_plugins()
-    touched = sorted(path for path, details in current.items()
-                     if path not in plugins or plugins[path] != details)
-    return touched, sorted(_snapshot_servers() - servers)
-
 def _run_post_install(package, target):
+    environment = dict(os.environ)
+    parts = [part for part in environment.get("PATH", "").split(os.pathsep) if part]
+    bindir = str(paths.bin_dir())
+    if not any(os.path.normcase(os.path.normpath(part)) == os.path.normcase(os.path.normpath(bindir))
+               for part in parts):
+        environment["PATH"] = os.pathsep.join([bindir, *parts])
     for step in package.get("post_install", []):
         run = step["run"]
         if isinstance(run, dict):
@@ -257,7 +247,7 @@ def _run_post_install(package, target):
         # shortcut: TimeoutExpired kills the shell (cmd.exe/sh), not its grandchildren;
         # upgrade to a process group if a hook must cancel its whole tree.
         try:
-            result = subprocess.run(run, shell=True, cwd=paths.data_dir(),
+            result = subprocess.run(run, shell=True, cwd=paths.data_dir(), env=environment,
                                     stdin=subprocess.DEVNULL, capture_output=True,
                                     text=True, encoding="utf-8", errors="replace",
                                     timeout=step.get("timeout_secs", 300))
@@ -274,22 +264,16 @@ def _run_post_install(package, target):
                 continue
             raise PackageError(f"{package['id']}: post_install failed ({result.returncode}): {output}")
 
-def _post_install(package, target):
-    """Run a package's hooks; return the config files and servers they created or touched."""
+def post_install(package, target):
     paths.data_dir().mkdir(parents=True, exist_ok=True)
-    before = _config_snapshot()
-    try:
-        _run_post_install(package, target)
-    except PackageError as exc:
-        exc.artifacts = _config_delta(before)
-        raise
-    return _config_delta(before)
+    _run_post_install(package, target)
 
-def _artifact_paths(entry):
-    root = (paths.config_dir() / "plugins").resolve()
+def _created_paths(entry):
+    root = paths.config_dir().resolve()
     result = []
-    for relative in entry.get("artifacts") or []:
-        if not isinstance(relative, str) or not relative.startswith("plugins/"):
+    for relative in entry.get("creates") or []:
+        if (not isinstance(relative, str) or "\\" in relative or ":" in relative or relative.startswith("/")
+                or any(p in ("", ".", "..") for p in relative.split("/"))):
             continue
         path = paths.config_dir() / relative
         try:
@@ -299,14 +283,17 @@ def _artifact_paths(entry):
         result.append((relative, path))
     return result
 
-def artifacts(entry):
-    """Hook-created files still present in the config directory."""
-    return [relative for relative, path in _artifact_paths(entry) if path.exists()]
+def leftovers(entry):
+    """Declared hook results still present in the config directory."""
+    return [relative for relative, path in _created_paths(entry) if path.exists()]
 
 def _release(package, lock, target):
     data = lock["releases"][package["id"]]
     asset = data["assets"].get(f"{_platform(target)}-{target.architecture}")
     if asset is None: raise PackageError(f"{package['id']} has no asset for {target.platform}-{target.architecture}")
+    prefix = f"https://github.com/{package['repo']}/releases/download/"
+    if not asset["url"].startswith(prefix):
+        raise PackageError(f"{package['id']}: untrusted release URL")
     body = _download(asset["url"], _ARCHIVE_LIMIT)
     if hashlib.sha256(body).hexdigest() != asset["sha256"]: raise PackageError(f"{package['id']}: archive SHA-256 mismatch")
     payload = _extract(body, asset["url"], _member(package, target, data["tag"]))
@@ -339,7 +326,7 @@ def _copy_runtime(source, staging):
         (staging / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(item, staging / relative)
 
-def _local_plugin(package, lock, *, fresh):
+def _local_plugin(package, lock):
     ident = package["id"]
     source, destination = paths.repo_root() / "setup" / "plugins" / ident, paths.config_dir() / "plugins" / ident
     staging = paths.data_dir() / "staging" / ident
@@ -350,7 +337,7 @@ def _local_plugin(package, lock, *, fresh):
     manifest.setdefault("dependencies", {})["@opencode/plugin"] = lock["npm"][ident]["sdk_version"]
     (staging / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     for name in package.get("preserve", []):
-        chosen = destination / name if not fresh and (destination / name).is_file() else source / name
+        chosen = destination / name if (destination / name).is_file() else source / name
         if chosen.is_file(): shutil.copy2(chosen, staging / name)
     _run([*_npm(), "install", "--omit=dev", "--package-lock=false", "--bin-links=false"], cwd=staging)
     return {"kind": "local-plugin", "version": lock["npm"][ident]["sdk_version"], "plugins": ident}
@@ -406,7 +393,7 @@ def stage(package, lock, target, *, previous=None, refresh=False, fresh=False, r
             previous["skill"] = package["local_skill"]
         return previous
     if kind == "npm-plugin": return {"kind": kind, "version": version, "plugin": package["package"]}
-    if kind == "local-plugin": return _local_plugin(package, lock, fresh=fresh)
+    if kind == "local-plugin": return _local_plugin(package, lock)
     if kind == "release": return _release(package, lock, target)
     if kind == "uv-mcp": return _uv_mcp(package, lock, target)
     if kind == "local-mcp": return _local_mcp(package)
@@ -447,32 +434,30 @@ def publish(entry):
 
 def remove(entry, target):
     kind = entry.get("kind")
-    plugins_root = (paths.config_dir() / "plugins").resolve()
-    for _, path in _artifact_paths(entry):
+    config_root = paths.config_dir().resolve()
+    for _, path in _created_paths(entry):
         try:
-            path.unlink(missing_ok=True)
+            paths.remove_path(path)
             parent = path.parent
-            while parent != plugins_root and parent.is_dir() and not any(parent.iterdir()):
-                parent.rmdir()
-                parent = parent.parent
+            while parent != config_root and parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir(); parent = parent.parent
         except OSError:
             pass
     if kind in ("local-plugin", "skill"):
         field = "plugins" if kind == "local-plugin" else "skill"
-        shutil.rmtree(paths.config_dir() / ("plugins" if kind == "local-plugin" else "skills") / entry[field], ignore_errors=True)
-        shutil.rmtree(paths.data_dir() / "staging" / (entry[field] if kind == "local-plugin" else f"skills/{entry[field]}"),
-                      ignore_errors=True)
+        paths.remove_path(paths.config_dir() / ("plugins" if kind == "local-plugin" else "skills") / entry[field])
+        paths.remove_path(paths.data_dir() / "staging" / (entry[field] if kind == "local-plugin" else f"skills/{entry[field]}"))
     elif kind == "release": (paths.bin_dir() / entry["bin"]).unlink(missing_ok=True)
     elif kind == "uv-mcp":
         if entry.get("package"): _run([_uv(), "tool", "uninstall", entry["package"]], _tool_env(), ignore=True)
         (paths.bin_dir() / entry["bin"]).unlink(missing_ok=True)
     elif kind == "local-mcp": (paths.data_dir() / entry["script"]).unlink(missing_ok=True)
     elif kind == "npm-cli":
-        shutil.rmtree(paths.data_dir() / entry["npm"], ignore_errors=True)
+        paths.remove_path(paths.data_dir() / entry["npm"])
         (paths.bin_dir() / entry["bin"]).unlink(missing_ok=True)
         if entry.get("skill"):
-            shutil.rmtree(paths.config_dir() / "skills" / entry["skill"], ignore_errors=True)
-            shutil.rmtree(paths.data_dir() / "staging" / "skills" / entry["skill"], ignore_errors=True)
+            paths.remove_path(paths.config_dir() / "skills" / entry["skill"])
+            paths.remove_path(paths.data_dir() / "staging" / "skills" / entry["skill"])
 
 def _legacy_root():
     if paths.sandboxed(): return paths.data_dir().parent / "opencode-workkit"
@@ -500,7 +485,12 @@ def migrate():
         (paths.config_dir() / name).unlink(missing_ok=True)
     legacy = _legacy_root()
     if legacy.exists():
-        shutil.rmtree(legacy, ignore_errors=True)
-        notes.append(f"removed {legacy}" if not legacy.exists() else
-                     f"old folder partly locked: {legacy}; it will be cleaned on the next run after OpenCode restarts")
+        source = legacy / "plugins" / "x-custom-providers" / "providers.json"
+        target = paths.config_dir() / "plugins" / "x-custom-providers" / "providers.json"
+        if source.is_file() and not target.is_file():
+            notes.append(f"kept {legacy}: providers.json was not migrated")
+        else:
+            paths.remove_path(legacy)
+            notes.append(f"removed {legacy}" if not legacy.exists() else
+                         f"old folder partly locked: {legacy}; it will be cleaned on the next run after OpenCode restarts")
     return notes

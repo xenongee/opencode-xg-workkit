@@ -2,13 +2,13 @@
 
 Sets up a personal OpenCode V2 environment (plugins, MCP servers, CLIs, skills, and `AGENTS.md`) into native OpenCode directories and `~/.local/bin`.
 
-- **[requirements.json](requirements.json)** — hand-edited catalog (`"enabled": false` parks a package; `"mcp": {"disabled": true}` installs an MCP disabled by default; `"post_install": [{"run": "..."}]` runs a package-owned setup command after installation and the config merge, and files/servers it creates are recorded in the manifest and removed with the package).
+- **[requirements.json](requirements.json)** — hand-edited catalog (`"enabled": false` parks a package; `"mcp": {"disabled": true}` installs an MCP disabled by default; `"post_install": [{"run": "...", "creates": ["plugins/x.ts"]}]` runs a package-owned setup command after the config merge, and declared `creates` are removed when the package is disabled).
 - **[requirements-lock.json](requirements-lock.json)** — pinned versions and SHA-256 hashes, updated automatically.
-- **`~/.config/opencode/.env`** — API keys (created from `.env.example`; empty file skips OS environment writes).
+- **`~/.config/opencode/.env`** — API keys (copied from `<repo>/.env` when present, otherwise `.env.example`; only `*_KEY`/`*_TOKEN`/`*_SECRET`/`*_PASSWORD`/`*_COOKIE` names are published to the OS; an empty file skips OS environment writes).
 
 ## Install & Use
 
-Requires Python 3.12+, `uv`, Git, Node.js 22.18+, and npm. Clone into `~/.cache/opencode-xg-workkit` (pulled by `update`, removed by `uninstall`):
+Requires Python 3.12+, `uv`, Git, Node.js 22.18+, and npm. Clone into `~/.cache/opencode-xg-workkit` (pulled by `update`; `uninstall` removes only a clean managed clone, never an editable checkout):
 
 ```sh
 git clone https://github.com/xenongee/opencode-xg-workkit ~/.cache/opencode-xg-workkit
@@ -23,7 +23,7 @@ workkit install --fresh  # back up ~/.config/opencode to opencode_backup_<ts> an
 workkit update           # git pull cache clone + update plugins, MCPs, and CLIs
 workkit update --all     # also update skills and regenerate AGENTS.md
 workkit check            # fast offline status check
-workkit uninstall        # remove Workkit CLI, ~/.cache/opencode-xg-workkit, and manifest (keeps OpenCode intact)
+workkit uninstall        # remove Workkit CLI, a clean managed clone, manifest and OS env entries (keeps OpenCode and workkit-backups/first intact)
 ```
 
 ## Paths

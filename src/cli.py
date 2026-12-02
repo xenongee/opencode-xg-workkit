@@ -47,48 +47,34 @@ def _fresh_backup(config_dir):
         backup = config_dir.parent / f"opencode_backup_{stamp}-{suffix}"; suffix += 1
     backup.mkdir(mode=0o700)
     for entry in config_dir.iterdir():
-        if entry.is_dir() and not entry.is_symlink(): shutil.copytree(entry, backup / entry.name, symlinks=True)
-        else: shutil.copy2(entry, backup / entry.name, follow_symlinks=False)
+        if paths.is_link(entry):
+            try:
+                os.symlink(os.readlink(entry), backup / entry.name, target_is_directory=entry.is_dir())
+            except OSError:
+                _progress(f"install: skipped backup of linked {entry.name}")
+        elif entry.is_dir():
+            shutil.copytree(entry, backup / entry.name, symlinks=True)
+        else:
+            shutil.copy2(entry, backup / entry.name, follow_symlinks=False)
     for entry in config_dir.iterdir():
         if entry.name in _KEEP: continue
-        if entry.is_dir() and not entry.is_symlink(): shutil.rmtree(entry)
-        else: entry.unlink()
+        paths.remove_path(entry)
     return backup
 
-def _restore_fresh(config_dir, backup):
-    """Put the pre-install config back, byte for byte, after a failed --fresh rebuild."""
-    for entry in list(config_dir.iterdir()):
-        if entry.is_dir() and not entry.is_symlink(): shutil.rmtree(entry)
-        else: entry.unlink()
-    for entry in backup.iterdir():
-        target = config_dir / entry.name
-        if entry.is_dir() and not entry.is_symlink(): shutil.copytree(entry, target, symlinks=True)
-        else: shutil.copy2(entry, target, follow_symlinks=False)
+def _restore_merged(config_file, agents_file, backup_dir):
+    restored = []
+    for target in (config_file, agents_file):
+        saved = backup_dir / target.name
+        if saved.is_file():
+            paths.atomic_write(target, saved.read_bytes(), 0o600)
+            restored.append(target.name)
+    return restored
 
-def _run_hooks(enabled, installed, manifest, target):
-    records = {}
-    try:
-        for package in enabled:
-            if not package.get("post_install"): continue
-            ident = package["id"]
-            _progress(f"post_install: {ident}")
-            try:
-                records[ident] = packages._post_install(package, target)
-            except packages.PackageError as exc:
-                records[ident] = getattr(exc, "artifacts", ([], []))
-                raise
-    finally:
-        changed = False
-        for ident, (touched, servers) in records.items():
-            entry = installed.get(ident)
-            if entry is None: continue
-            paths_created = sorted(set(entry.get("artifacts") or []) | set(touched))
-            servers_created = sorted(set(entry.get("hook_servers") or []) | set(servers))
-            if touched and entry.get("artifacts") != paths_created:
-                entry["artifacts"] = paths_created; changed = True
-            if servers and entry.get("hook_servers") != servers_created:
-                entry["hook_servers"] = servers_created; changed = True
-        if changed: catalog.save_manifest(paths.data_dir(), manifest)
+def _run_hooks(enabled, target):
+    for package in enabled:
+        if not package.get("post_install"): continue
+        _progress(f"post_install: {package['id']}")
+        packages.post_install(package, target)
 
 def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=False):
     config_dir = paths.config_dir()
@@ -101,8 +87,7 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
     stale = [installed.pop(ident) for ident in set(installed) - enabled_ids]
     remove_plugins = {entry["plugin"] for entry in stale if entry.get("plugin")}
     remove_servers = {entry["mcp"] for entry in stale if entry.get("mcp")}
-    remove_servers |= {name for entry in stale for name in entry.get("hook_servers") or []}
-    if not fresh: packages.migrate_providers(config_dir)
+    packages.migrate_providers(config_dir)
     staged = []
     for package in enabled:
         ident = package["id"]
@@ -113,57 +98,61 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
         previous = installed.get(ident)
         entry = packages.stage(package, lock, target, previous=previous, refresh=refresh,
                                fresh=fresh, refresh_skill=update_all or not update_mode)
-        for key in ("artifacts", "hook_servers"):
-            if previous and previous.get(key): entry.setdefault(key, previous[key])
+        entry.pop("artifacts", None)
+        creates = sorted({path for step in package.get("post_install", []) for path in step.get("creates", [])})
+        if creates: entry["creates"] = creates
+        else: entry.pop("creates", None)
         installed[ident] = entry
         staged.append(entry)
+    stamp = _stamp()
+    backups = paths.data_dir() / "workkit-backups"
+    config_file = config.find_config(config_dir)
+    # Snapshot the two files a failed hook may leave changed; hooks run after the merge.
+    paths.backup_file(config_file, backups, stamp)
+    paths.backup_file(config_dir / "AGENTS.md", backups, stamp)
     backup = None
     if fresh:
         _progress("install: fresh backup")
         backup = _fresh_backup(config_dir)
-    # A failed hook restores the config after a destructive --fresh rebuild; a normal install
-    # keeps the merged config, reports the error and leaves the pre-merge backup in place.
+    for entry in stale:
+        packages.remove(entry, target)
+        _progress(f"removed {entry.get('kind')} package")
+    for entry in staged: packages.publish(entry)
+
+    values = env.parse()
+    plugins, servers, disable, catalog_disabled = {}, {}, set(), set()
+    for package in enabled:
+        mcp, ident = package.get("mcp") or {}, package["id"]
+        if package["kind"] == "npm-plugin":
+            plugins[package["package"]] = f"{package['package']}@{catalog.version_of(package, lock)}"
+        elif mcp:
+            servers[mcp["name"]] = _server(package, installed.get(ident, {}), target)
+            if mcp.get("disabled"): catalog_disabled.add(mcp["name"])
+            missing = [name for name in package.get("env", []) if not env.present(name, values)]
+            if missing:
+                disable.add(mcp["name"])
+                for name in missing: _progress(f"{ident}: {name} is not set; {mcp['name']} stays disabled")
+    enable = (set(manifest.get("env_disabled", [])) | set(manifest.get("catalog_disabled", []))) - disable - catalog_disabled
+    manifest["env_disabled"] = sorted(disable)
+    manifest["catalog_disabled"] = sorted(catalog_disabled)
+
+    if config.update_config(config_file, plugins=plugins, servers=servers, remove_plugins=remove_plugins,
+                            remove_servers=remove_servers, disable=disable, enable=enable):
+        _progress("config: updated")
+    if fresh or not update_mode or update_all:
+        value = config.read_config(config_file)
+        text = config.render_agents(root / "setup", target, config.active_instructions(enabled, value))
+        if config.apply_agents(config_dir, text, backups, stamp):
+            _progress("AGENTS.md: updated")
+    catalog.save_manifest(paths.data_dir(), manifest)
+    for note in packages.migrate(): _progress(note)
     try:
-        for entry in stale:
-            packages.remove(entry, target)
-            _progress(f"removed {entry.get('kind')} package")
-        for entry in staged: packages.publish(entry)
-
-        values = env.parse()
-        plugins, servers, disable, catalog_disabled = {}, {}, set(), set()
-        for package in enabled:
-            mcp, ident = package.get("mcp") or {}, package["id"]
-            if package["kind"] == "npm-plugin":
-                plugins[package["package"]] = f"{package['package']}@{catalog.version_of(package, lock)}"
-            elif mcp:
-                servers[mcp["name"]] = _server(package, installed.get(ident, {}), target)
-                if mcp.get("disabled"): catalog_disabled.add(mcp["name"])
-                missing = [name for name in package.get("env", []) if not env.present(name, values)]
-                if missing:
-                    disable.add(mcp["name"])
-                    for name in missing: _progress(f"{ident}: {name} is not set; {mcp['name']} stays disabled")
-        enable = set(manifest.get("env_disabled", [])) - disable - catalog_disabled
-        manifest["env_disabled"] = sorted(disable)
-
-        config_file = config.find_config(config_dir)
-        # Snapshot the user's pre-merge config; hooks run later and must not leak into it.
-        if not fresh: paths.backup_file(config_file, paths.data_dir() / "workkit-backups", _stamp())
-        if config.update_config(config_file, plugins=plugins, servers=servers, remove_plugins=remove_plugins,
-                                remove_servers=remove_servers, disable=disable, enable=enable):
-            _progress("config: updated")
-        if fresh or not update_mode or update_all:
-            value = config.read_config(config_file)
-            text = config.render_agents(root / "setup", target, config.active_instructions(enabled, value))
-            if config.apply_agents(config_dir, text, paths.data_dir() / "workkit-backups", _stamp()):
-                _progress("AGENTS.md: updated")
-        catalog.save_manifest(paths.data_dir(), manifest)
-        for note in packages.migrate(): _progress(note)
-        _run_hooks(enabled, installed, manifest, target)
-    except BaseException:
-        if backup is not None:
-            try: _restore_fresh(config_dir, backup)
-            except OSError as exc: _progress(f"install: could not restore the previous config: {exc}")
-            else: _progress("install: restored the previous config")
+        _run_hooks(enabled, target)
+    except packages.PackageError:
+        # Fresh is destructive: put the user's config and AGENTS.md back from the pre-merge copy.
+        if fresh:
+            restored = _restore_merged(config_file, config_dir / "AGENTS.md", backups / stamp)
+            if restored: _progress(f"install: restored {', '.join(restored)}")
         raise
     if backup is not None: _progress(f"fresh backup: {backup}")
 
@@ -174,9 +163,14 @@ def _install_or_update(args, target, update):
     lock = catalog.load_lock(root)
     packages.resolve(root, requirements, lock, refresh=update, skills=update and getattr(args, "all", False))
     env.ensure_template(root)
-    env.apply(env.parse())
+    env.apply(env.parse(), {name for package in requirements for name in package.get("env", [])})
     _sync(root, requirements, lock, target, fresh=getattr(args, "fresh", False), update_mode=update,
           update_all=getattr(args, "all", False))
+
+def _on_path(path):
+    target = os.path.normcase(os.path.normpath(str(path)))
+    return any(os.path.normcase(os.path.normpath(part)) == target
+               for part in os.environ.get("PATH", "").split(os.pathsep) if part)
 
 def _check(target):
     root = paths.repo_root()
@@ -190,7 +184,8 @@ def _check(target):
     values = env.parse()
     failures, lines = [], [f"target: {target.platform}-{target.architecture}"]
     if not (config_dir / "AGENTS.md").is_file(): failures.append("AGENTS.md is missing")
-    if str(paths.bin_dir()) not in os.environ.get("PATH", "").split(os.pathsep):
+    if not _on_path(paths.bin_dir()):
+        failures.append("PATH")
         lines.append(f"path: {paths.bin_dir()} is not in PATH")
     enabled = catalog.enabled(requirements)
     for package in enabled:
@@ -216,7 +211,7 @@ def _check(target):
         for name in package.get("env", []):
             if not env.present(name, values): lines.append(f"  {name}: missing (the MCP stays disabled)")
     for ident in sorted(set(manifest["installed"]) - {package["id"] for package in enabled}):
-        leftovers = packages.artifacts(manifest["installed"][ident])
+        leftovers = packages.leftovers(manifest["installed"][ident])
         suffix = f" ({', '.join(leftovers)})" if leftovers else ""
         lines.append(f"{ident}: pending removal{suffix}")
     lines.append("result: incomplete" if failures else "result: ok")
@@ -228,6 +223,19 @@ def _dirty(root):
     status = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True)
     log = subprocess.run(["git", "-C", str(root), "log", "@{u}..HEAD", "--oneline"], capture_output=True, text=True)
     return bool(status.stdout.strip()) or log.returncode != 0 or bool(log.stdout.strip())
+
+def _origin(path):
+    try:
+        result = subprocess.run(["git", "-C", str(path), "remote", "get-url", "origin"],
+                                capture_output=True, text=True)
+    except OSError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+def _workkit_clone(path):
+    url = _origin(path).rstrip("/").removesuffix(".git").lower()
+    return (url.endswith("github.com/xenongee/opencode-xg-workkit")
+            or url.endswith("github.com:xenongee/opencode-xg-workkit"))
 
 def _uninstall_cli(clone_path):
     uv = shutil.which("uv")
@@ -249,18 +257,26 @@ def _uninstall_cli(clone_path):
 
 def _uninstall(args, target):
     dev_root = Path(__file__).resolve().parents[1]
-    if not args.force and (dev_root / "requirements.json").is_file() and _dirty(dev_root):
-        print("workkit uninstall: blocked; the Workkit checkout has uncommitted or unpushed changes (use --force)", file=sys.stderr)
-        return 1
-    (paths.data_dir() / "workkit-manifest.json").unlink(missing_ok=True)
-    shutil.rmtree(paths.data_dir() / "workkit-backups", ignore_errors=True)
     clone, clone_path = paths.cache_root(), ""
     if clone.exists() and clone.resolve() != dev_root.resolve():
-        clone_path = str(clone)
-        if os.name != "nt" or paths.sandboxed():
-            shutil.rmtree(clone, ignore_errors=True); clone_path = ""
+        if not _workkit_clone(clone):
+            print(f"workkit uninstall: {clone} is not a Workkit clone; keeping it", file=sys.stderr)
+        elif not args.force and _dirty(clone):
+            print("workkit uninstall: blocked; the Workkit clone has uncommitted or unpushed changes (use --force)", file=sys.stderr)
+            return 1
+        else:
+            clone_path = str(clone)
+            if os.name != "nt" or paths.sandboxed():
+                shutil.rmtree(clone, ignore_errors=True); clone_path = ""
+    (paths.data_dir() / "workkit-manifest.json").unlink(missing_ok=True)
+    backups = paths.data_dir() / "workkit-backups"
+    if backups.is_dir():
+        for item in backups.iterdir():
+            if item.name != "first": paths.remove_path(item)
+    env.cleanup()
     _uninstall_cli(clone_path)
-    print("workkit uninstall: removed the Workkit manifest, backups and CLI; OpenCode is untouched.")
+    print("workkit uninstall: removed the Workkit manifest, update backups, OS environment entries and CLI; "
+          "kept workkit-backups/first; OpenCode is untouched.")
     return 0
 
 def main(argv=None):
@@ -283,7 +299,7 @@ def main(argv=None):
         if name == "update":
             command.add_argument("--all", action="store_true", help="also refresh skills and AGENTS.md")
         if name == "uninstall":
-            command.add_argument("--force", action="store_true", help="skip the checkout cleanliness check")
+            command.add_argument("--force", action="store_true", help="skip the clone cleanliness check")
     args = parser.parse_args(argv)
     sandbox = getattr(args, "sandbox_sub", None)
     if sandbox is None: sandbox = getattr(args, "sandbox", None)

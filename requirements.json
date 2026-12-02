@@ -12,7 +12,7 @@
       "repo": "Gentleman-Programming/engram",
       "asset": {"linux": "engram_{version}_linux_{arch}.tar.gz", "windows": "engram_{version}_windows_{arch}.zip"},
       "bin": "engram",
-      "post_install": [{"run": "engram setup opencode"}],
+      "post_install": [{"run": "engram setup opencode", "creates": ["plugins/engram.ts"]}],
       "mcp": {"name": "engram", "args": ["mcp", "--tools=agent"]},
       "instructions": "engram"
     },

@@ -40,7 +40,73 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn('A="x$$y"', conf.read_text(encoding="utf-8"))
             self.assertIn("export A=", (paths.data_dir() / "env.sh").read_text(encoding="utf-8"))
             self.assertIn("env.sh", (Path.home() / ".profile").read_text(encoding="utf-8"))
+            self.assertIn("XDG_DATA_HOME", (Path.home() / ".profile").read_text(encoding="utf-8"))
             self.assertEqual(len(changed), 4)
+
+    def test_publishable_drops_reserved_and_unknown_names(self):
+        values = {"PATH": "x", "HOME": "y", "EXA_API_KEY": "z", "CUSTOM": "q"}
+        self.assertEqual(env._publishable(values, {"CUSTOM"}),
+                         {"EXA_API_KEY": "z", "CUSTOM": "q"})
+
+    def test_cleanup_removes_created_env_files_and_profile_block(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            (Path.home() / ".profile").write_text("user line\n", encoding="utf-8")
+            env._posix({"EXA_API_KEY": "x"})
+            conf = Path(os.environ["XDG_CONFIG_HOME"]) / "environment.d" / "opencode-workkit.conf"
+            env.cleanup({"EXA_API_KEY": "x"})
+            self.assertFalse((paths.data_dir() / "env.sh").exists())
+            self.assertFalse(conf.exists())
+            text = (Path.home() / ".profile").read_text(encoding="utf-8")
+            self.assertIn("user line", text)
+            self.assertNotIn(env._MARKER, text)
+
+    def test_windows_cleanup_deletes_values(self):
+        import sys
+
+        class Key:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+
+        class Winreg:
+            HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE = object(), 1, 2
+
+            def __init__(self): self.deleted = []
+
+            def OpenKey(self, *args): return Key()
+
+            def DeleteValue(self, key, name): self.deleted.append(name)
+
+        fake = Winreg()
+        with mock.patch.dict(sys.modules, {"winreg": fake}), mock.patch("workkit.env._notify"):
+            env._windows_cleanup({"EXA_API_KEY": "x"})
+        self.assertEqual(fake.deleted, ["EXA_API_KEY"])
+
+    def test_windows_preserves_reg_expand_sz(self):
+        import ctypes
+        import sys
+
+        class Key:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+
+        class Winreg:
+            HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, REG_EXPAND_SZ = object(), 1, 2, 1, 2
+
+            def __init__(self): self.kind = None
+
+            def CreateKeyEx(self, *args): return Key()
+
+            def QueryValueEx(self, *args): return ("%USERPROFILE%\\bin", self.REG_EXPAND_SZ)
+
+            def SetValueEx(self, key, name, reserved, kind, value): self.kind = kind
+
+        fake = Winreg()
+        with mock.patch.dict(sys.modules, {"winreg": fake}), \
+             mock.patch.object(ctypes, "windll", mock.Mock(), create=True), \
+             mock.patch("workkit.env._notify"):
+            env._windows({"EXA_API_KEY": "new"})
+        self.assertEqual(fake.kind, fake.REG_EXPAND_SZ)
 
     def test_windows_writer_uses_the_registry_once(self):
         import ctypes
@@ -292,8 +358,34 @@ class InstallTests(unittest.TestCase):
             with mock.patch.object(packages, "_run"):
                 packages.publish(packages.stage(package, lock, target, fresh=True))
             self.assertEqual(
-                (destination / "providers.json").read_text(encoding="utf-8"), '{"repo": true}'
+                (destination / "providers.json").read_text(encoding="utf-8"), '{"user": true}'
             )
+
+    def test_fresh_stage_prefers_a_migrated_legacy_providers_json(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            root = Path(directory)
+            repo = root / "repo"
+            plugin = repo / "setup" / "plugins" / "x-custom-providers"
+            plugin.mkdir(parents=True)
+            (plugin / "index.ts").write_text("export default {}\n", encoding="utf-8")
+            (plugin / "package.json").write_text(
+                json.dumps({"name": "p", "dependencies": {"@opencode/plugin": "1.0.0"}}), encoding="utf-8"
+            )
+            (plugin / "providers.json").write_text('{"repo": true}', encoding="utf-8")
+            os.environ["WORKKIT_REPO_ROOT"] = str(repo)
+            paths.sandbox(root / "sandbox")
+            legacy = paths.data_dir().parent / "opencode-workkit" / "plugins" / "x-custom-providers"
+            legacy.mkdir(parents=True)
+            (legacy / "providers.json").write_text('{"legacy": true}', encoding="utf-8")
+            self.assertTrue(packages.migrate_providers(paths.config_dir()))
+            package = {"id": "x-custom-providers", "kind": "local-plugin", "preserve": ["providers.json"]}
+            lock = {"npm": {"x-custom-providers": {"sdk_version": "2.4.3"}}}
+            with mock.patch.object(packages, "_run"):
+                packages.publish(packages.stage(package, lock, paths.detect_platform(), fresh=True))
+            destination = paths.config_dir() / "plugins" / "x-custom-providers" / "providers.json"
+            self.assertEqual(destination.read_text(encoding="utf-8"), '{"legacy": true}')
+            packages.migrate()
+            self.assertFalse((paths.data_dir().parent / "opencode-workkit").exists())
 
     def test_skill_stage_is_idempotent_and_validates_the_lock(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
@@ -337,26 +429,29 @@ class InstallTests(unittest.TestCase):
             with mock.patch("workkit.packages.subprocess.run") as run:
                 run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
                 same = {"id": "x", "post_install": [{"run": "echo same"}]}
-                packages._post_install(same, paths.Target("windows", "x86_64"))
-                packages._post_install(same, paths.Target("linux", "x86_64"))
+                packages.post_install(same, paths.Target("windows", "x86_64"))
+                packages.post_install(same, paths.Target("linux", "x86_64"))
                 self.assertEqual([call.args[0] for call in run.call_args_list], ["echo same", "echo same"])
                 mapped = {"id": "x", "post_install": [{"run": {"windows": "win", "linux": "lin"}}]}
-                packages._post_install(mapped, paths.Target("windows", "x86_64"))
-                packages._post_install(mapped, paths.Target("linux", "x86_64"))
-                packages._post_install(mapped, paths.Target("wsl", "x86_64"))
+                packages.post_install(mapped, paths.Target("windows", "x86_64"))
+                packages.post_install(mapped, paths.Target("linux", "x86_64"))
+                packages.post_install(mapped, paths.Target("wsl", "x86_64"))
                 self.assertEqual([call.args[0] for call in run.call_args_list[-3:]], ["win", "lin", "lin"])
                 for call in run.call_args_list:
                     self.assertEqual(call.kwargs["cwd"], paths.data_dir())
                     self.assertEqual(call.kwargs["stdin"], subprocess.DEVNULL)
+                    first = call.kwargs["env"]["PATH"].split(os.pathsep)[0]
+                    self.assertEqual(os.path.normcase(os.path.normpath(first)),
+                                     os.path.normcase(os.path.normpath(str(paths.bin_dir()))))
             failed = {"id": "x", "post_install": [{"run": "exit 7", "allow_failure": True}]}
             with mock.patch("workkit.packages.subprocess.run",
                             return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
-                packages._post_install(failed, paths.Target("linux", "x86_64"))
+                packages.post_install(failed, paths.Target("linux", "x86_64"))
             failed["post_install"][0]["allow_failure"] = False
             with mock.patch("workkit.packages.subprocess.run",
                             return_value=mock.Mock(returncode=7, stdout="", stderr="boom")):
                 with self.assertRaises(packages.PackageError):
-                    packages._post_install(failed, paths.Target("linux", "x86_64"))
+                    packages.post_install(failed, paths.Target("linux", "x86_64"))
 
     def test_post_install_timeout_and_oserror_respect_allow_failure(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
@@ -364,17 +459,17 @@ class InstallTests(unittest.TestCase):
             package = {"id": "x", "post_install": [{"run": "x", "timeout_secs": 1, "allow_failure": True}]}
             with mock.patch("workkit.packages.subprocess.run",
                             side_effect=subprocess.TimeoutExpired("x", 1)):
-                packages._post_install(package, paths.Target("linux", "x86_64"))
+                packages.post_install(package, paths.Target("linux", "x86_64"))
             with mock.patch("workkit.packages.subprocess.run", side_effect=OSError("no shell")):
-                packages._post_install(package, paths.Target("linux", "x86_64"))
+                packages.post_install(package, paths.Target("linux", "x86_64"))
             package["post_install"][0]["allow_failure"] = False
             with mock.patch("workkit.packages.subprocess.run",
                             side_effect=subprocess.TimeoutExpired("x", 1)):
                 with self.assertRaises(packages.PackageError):
-                    packages._post_install(package, paths.Target("linux", "x86_64"))
+                    packages.post_install(package, paths.Target("linux", "x86_64"))
             with mock.patch("workkit.packages.subprocess.run", side_effect=OSError("no shell")):
                 with self.assertRaises(packages.PackageError):
-                    packages._post_install(package, paths.Target("linux", "x86_64"))
+                    packages.post_install(package, paths.Target("linux", "x86_64"))
 
     def test_post_install_runs_in_the_workkit_data_dir(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
@@ -387,7 +482,7 @@ class InstallTests(unittest.TestCase):
             )
             os.environ["WORKKIT_CWD_OUT"] = str(Path(directory) / "cwd.txt")
             package = {"id": "x", "post_install": [{"run": f'"{sys.executable}" "{script}"'}]}
-            packages._post_install(package, paths.detect_platform())
+            packages.post_install(package, paths.detect_platform())
             actual = Path((Path(directory) / "cwd.txt").read_text(encoding="utf-8"))
             self.assertEqual(actual.resolve(), paths.data_dir().resolve())
 
@@ -400,11 +495,11 @@ class InstallTests(unittest.TestCase):
             result = mock.Mock(returncode=7, stdout="", stderr="x" * 1980 + secret)
             with mock.patch("workkit.packages.subprocess.run", return_value=result):
                 with self.assertRaises(packages.PackageError) as raised:
-                    packages._post_install(package, paths.Target("linux", "x86_64"))
+                    packages.post_install(package, paths.Target("linux", "x86_64"))
             self.assertNotIn(secret, str(raised.exception))
             self.assertIn("***", str(raised.exception))
 
-    def test_remove_deletes_hook_artifacts_idempotently(self):
+    def test_remove_deletes_declared_creates_idempotently(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             paths.sandbox(directory)
             config_dir = paths.config_dir()
@@ -414,21 +509,21 @@ class InstallTests(unittest.TestCase):
             outside = Path(directory) / "outside.txt"
             outside.write_text("keep", encoding="utf-8")
             entry = {"kind": "release", "bin": "engram",
-                     "artifacts": ["plugins/engram.ts", "../outside.txt"]}
+                     "creates": ["plugins/engram.ts", "../outside.txt"]}
             packages.remove(entry, paths.detect_platform())
             self.assertFalse(plugin.exists())
             self.assertTrue(outside.is_file())
             packages.remove(entry, paths.detect_platform())
 
-    def test_artifacts_reports_only_present_files(self):
+    def test_leftovers_reports_only_declared_present_files(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             paths.sandbox(directory)
-            entry = {"artifacts": ["plugins/engram.ts", "../outside.txt"]}
-            self.assertEqual(packages.artifacts(entry), [])
+            entry = {"creates": ["plugins/engram.ts", "../outside.txt"]}
+            self.assertEqual(packages.leftovers(entry), [])
             plugin = paths.config_dir() / "plugins" / "engram.ts"
             plugin.parent.mkdir(parents=True)
             plugin.write_text("x", encoding="utf-8")
-            self.assertEqual(packages.artifacts(entry), ["plugins/engram.ts"])
+            self.assertEqual(packages.leftovers(entry), ["plugins/engram.ts"])
 
     def test_release_archives_require_the_exact_member(self):
         buffer = io.BytesIO()
@@ -451,6 +546,35 @@ class InstallTests(unittest.TestCase):
             packages._member(taskmd, paths.Target("windows", "x86_64"), "v0.8.0"),
             "taskmd-windows-amd64.exe",
         )
+
+    def test_release_url_must_be_the_github_release(self):
+        package = {"id": "x", "kind": "release", "repo": "a/b",
+                   "asset": {"linux": "x", "windows": "x"}, "bin": "x"}
+        lock = {"releases": {"x": {"tag": "v1", "assets": {"linux-x86_64": {
+            "url": "https://api.github.com.evil.com/x", "sha256": "0" * 64}}}}}
+        with mock.patch.object(packages, "_download") as download:
+            with self.assertRaises(packages.PackageError):
+                packages._release(package, lock, paths.Target("linux", "x86_64"))
+        download.assert_not_called()
+
+    def test_archive_members_are_size_limited(self):
+        zipped = io.BytesIO()
+        with zipfile.ZipFile(zipped, "w") as archive:
+            archive.writestr("tool.exe", b"0123456789")
+        tarball = io.BytesIO()
+        with tarfile.open(fileobj=tarball, mode="w:gz") as archive:
+            info = tarfile.TarInfo("tool")
+            info.size = 10
+            archive.addfile(info, io.BytesIO(b"0123456789"))
+        with mock.patch.object(packages, "_ARCHIVE_LIMIT", 4):
+            for body, url, member in ((zipped.getvalue(), "x.zip", "tool.exe"),
+                                      (tarball.getvalue(), "x.tar.gz", "tool")):
+                with self.assertRaises(packages.PackageError):
+                    packages._extract(body, url, member)
+
+    def test_download_refuses_non_https(self):
+        with self.assertRaises(packages.PackageError):
+            packages._download("file:///etc/passwd")
 
 
 class MigrationTests(unittest.TestCase):

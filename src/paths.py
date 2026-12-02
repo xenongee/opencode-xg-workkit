@@ -48,6 +48,20 @@ def cache_root() -> Path:
 def sandboxed() -> bool:
     return os.environ.get("WORKKIT_SANDBOX") == "1"
 
+def is_link(path: str | Path) -> bool:
+    path = Path(path)
+    return path.is_symlink() or path.is_junction()
+
+def remove_path(path: str | Path) -> None:
+    """Remove a path without following a symlink or NTFS junction."""
+    path = Path(path)
+    if path.is_junction():
+        path.rmdir()
+    elif path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(path)
+
 def sandbox(root: str | Path) -> Path:
     """Redirect every path Workkit writes to inside one throwaway directory."""
     root = Path(root).expanduser().resolve()
@@ -72,8 +86,10 @@ def repo_root() -> Path:
     clone = cache_root()
     if not (clone / "requirements.json").is_file():
         clone.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "--depth", "1", REPOSITORY, str(clone)],
-                       check=True, capture_output=True, text=True)
+        result = subprocess.run(["git", "clone", "--depth", "1", REPOSITORY, str(clone)],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise OSError(f"git clone failed: {(result.stderr or result.stdout).strip()}")
     return clone
 
 def pull_clone() -> None:
@@ -81,12 +97,15 @@ def pull_clone() -> None:
     clone = cache_root()
     if repo_root().resolve() != clone.resolve():
         return
-    subprocess.run(["git", "-C", str(clone), "pull", "--ff-only"],
-                   check=True, capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(clone), "pull", "--ff-only"], capture_output=True, text=True)
+    if result.returncode:
+        raise OSError(f"git pull failed: {(result.stderr or result.stdout).strip()}")
 
 def atomic_write(path: str | Path, data: bytes, mode: int = 0o600) -> None:
     """publish bytes, rotating a locked Windows target to `<name>.old` once."""
     path = Path(path)
+    if is_link(path):
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.parent / f".{path.name}.{os.getpid()}.tmp"
     try:

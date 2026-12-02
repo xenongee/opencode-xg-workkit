@@ -1,6 +1,7 @@
 import tests  # noqa: F401  (registers this checkout's src/ as the workkit package)
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,7 @@ class RequirementsTests(unittest.TestCase):
                 {"run": "echo ok"},
                 {"run": {"windows": "echo win", "linux": "echo linux"},
                  "timeout_secs": 5, "allow_failure": True},
+                {"run": "engram setup opencode", "creates": ["plugins/engram.ts"]},
             ]
             path.write_text(json.dumps({"packages": [
                 {"id": "x", "kind": "local-plugin", "post_install": valid}]}), encoding="utf-8")
@@ -47,6 +49,14 @@ class RequirementsTests(unittest.TestCase):
                 [{"run": "x", "timeout_secs": 0}],
                 [{"run": "x", "timeout_secs": True}],
                 [{"run": "x", "allow_failure": 1}],
+                [{"run": "x", "creates": "plugins/x.ts"}],
+                [{"run": "x", "creates": ["/plugins/x.ts"]}],
+                [{"run": "x", "creates": ["../x.ts"]}],
+                [{"run": "x", "creates": ["a\\b.ts"]}],
+                [{"run": "x", "creates": ["C:/x.ts"]}],
+                [{"run": "x", "creates": ["plugins/x:stream.ts"]}],
+                [{"run": "x", "creates": [1]}],
+                [{"run": "x", "creates": [""]}],
             ]
             for steps in invalid:
                 path.write_text(json.dumps({"packages": [
@@ -137,16 +147,67 @@ class PathTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"new")
             self.assertEqual((target.parent / "tool.exe.old").read_bytes(), b"old")
 
+    def test_atomic_write_keeps_a_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "real.json"
+            target.write_text("old", encoding="utf-8")
+            link = Path(directory) / "link.json"
+            try: link.symlink_to(target)
+            except OSError: self.skipTest("symlinks are unavailable")
+            paths.atomic_write(link, b"new")
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(target.read_bytes(), b"new")
+
+    def test_remove_path_removes_a_junction_without_its_target(self):
+        if os.name != "nt": self.skipTest("NTFS junction")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "target"
+            target.mkdir()
+            (target / "keep.txt").write_text("keep", encoding="utf-8")
+            junction = Path(directory) / "junction"
+            result = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(target)],
+                                    capture_output=True, text=True)
+            if result.returncode: self.skipTest("junction creation is unavailable")
+            paths.remove_path(junction)
+            self.assertFalse(junction.exists())
+            self.assertTrue((target / "keep.txt").is_file())
+
+    def test_pull_clone_reports_stderr(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            clone = paths.cache_root()
+            clone.mkdir(parents=True)
+            (clone / "requirements.json").write_text("{}", encoding="utf-8")
+            os.environ["WORKKIT_REPO_ROOT"] = str(clone)
+            result = mock.Mock(returncode=1, stdout="", stderr="denied")
+            with mock.patch("workkit.paths.subprocess.run", return_value=result):
+                with self.assertRaises(OSError) as raised:
+                    paths.pull_clone()
+            self.assertIn("denied", str(raised.exception))
+
 
 class ManifestTests(unittest.TestCase):
     def test_manifest_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:
             manifest = catalog.load_manifest(directory)
-            self.assertEqual(manifest, {"installed": {}, "env_disabled": []})
+            self.assertEqual(manifest, {"installed": {}, "env_disabled": [], "catalog_disabled": []})
             manifest["installed"]["exa"] = {"kind": "remote-mcp", "mcp": "exa"}
             manifest["env_disabled"] = ["exa"]
+            manifest["catalog_disabled"] = ["tavily"]
             catalog.save_manifest(directory, manifest)
             self.assertEqual(catalog.load_manifest(directory), manifest)
+
+    def test_managed_clone_lock_lives_in_data_dir(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            clone = paths.cache_root()
+            clone.mkdir(parents=True)
+            primary, fallback = catalog._lock_paths(clone)
+            self.assertEqual(primary, paths.data_dir() / "requirements-lock.json")
+            self.assertEqual(fallback, clone / "requirements-lock.json")
+            catalog.save_lock(clone, {"npm": {"x": {"version": "1"}}})
+            self.assertTrue((paths.data_dir() / "requirements-lock.json").is_file())
+            self.assertFalse((clone / "requirements-lock.json").exists())
 
     def test_sandbox_lock_stays_out_of_the_checkout(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
