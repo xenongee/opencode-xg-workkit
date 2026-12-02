@@ -30,7 +30,7 @@ for label, path in markers:
 value = json.loads((config / "opencode.json").read_text(encoding="utf-8"))
 if not value.get("plugins") or not (value.get("mcp") or {}).get("servers"):
     raise SystemExit("post_install ran before the config merge")
-value["model"] = "engram"
+value = {"model": "engram"}
 (config / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
 (config / "plugins").mkdir(parents=True, exist_ok=True)
 (config / "plugins" / "engram.ts").write_text("// engram\\n", encoding="utf-8")
@@ -94,6 +94,9 @@ class CliTests(unittest.TestCase):
         entry = {"kind": package["kind"], "version": catalog.version_of(package, lock)}
         if package["kind"] in ("release", "uv-mcp", "npm-cli"):
             entry["bin"] = package["bin"] + (".exe" if target.platform == "windows" else "")
+            binary = paths.bin_dir() / entry["bin"]
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("x", encoding="utf-8")
         if package["kind"] == "npm-plugin":
             entry["plugin"] = package["package"]
         if package["kind"] == "local-plugin":
@@ -136,10 +139,15 @@ class CliTests(unittest.TestCase):
             self.assertNotIn(hidden, text)
 
     def test_install_writes_the_native_layout_and_filters_agents(self):
+        config_dir = paths.config_dir()
+        config_dir.mkdir(parents=True)
+        (config_dir / ".env").write_text(
+            "EXA_API_KEY=value\nP4DA_BASE_URL=https://example.invalid\n", encoding="utf-8")
         self.assertEqual(self._run("install"), 0)
         self.apply.assert_called_once()
-        self.assertIn("EXA_API_KEY", self.apply.call_args.args[1])
-        config_dir = paths.config_dir()
+        values = self.apply.call_args.args[0]
+        self.assertIn("EXA_API_KEY", values)
+        self.assertIn("P4DA_BASE_URL", values)
         value = json.loads((config_dir / "opencode.json").read_text(encoding="utf-8"))
         self.assertIn("@dietrichgebert/ponytail@5.3.3", value["plugins"])
         self.assertFalse(any("x-workkit" in str(entry) or "x-custom-providers" in str(entry)
@@ -158,6 +166,18 @@ class CliTests(unittest.TestCase):
         self.assertEqual(manifest["installed"]["engram"]["creates"], ["plugins/engram.ts"])
         self.assertEqual(len(self.calls), len(enabled))
 
+    def test_post_install_is_skipped_until_version_or_creates_change(self):
+        self.assertEqual(self._run("install"), 0)
+        marker = Path.home() / "post-install.txt"
+        self.assertEqual(marker.read_text(encoding="utf-8").count("ok"), 1)
+        self.assertEqual(self._run("install"), 0)
+        self.assertEqual(marker.read_text(encoding="utf-8").count("ok"), 1)
+        (paths.config_dir() / "plugins" / "engram.ts").unlink()
+        self.assertEqual(self._run("install"), 0)
+        self.assertEqual(marker.read_text(encoding="utf-8").count("ok"), 2)
+        self.assertEqual(self._run("install"), 0)
+        self.assertEqual(marker.read_text(encoding="utf-8").count("ok"), 2)
+
     def test_catalog_disabled_is_cleared_when_the_flag_is_removed(self):
         self.assertEqual(self._run("install"), 0)
         value = json.loads((paths.config_dir() / "opencode.json").read_text(encoding="utf-8"))
@@ -171,7 +191,8 @@ class CliTests(unittest.TestCase):
 
     def test_fresh_keeps_the_legacy_providers_json(self):
         plugin_source = self.repo / "setup" / "plugins" / "x-custom-providers"
-        shutil.copytree(ROOT / "setup" / "plugins" / "x-custom-providers", plugin_source)
+        shutil.copytree(ROOT / "setup" / "plugins" / "x-custom-providers", plugin_source,
+                        ignore=shutil.ignore_patterns("node_modules", "tests"))
         (plugin_source / "providers.json").write_text('{"repo": true}', encoding="utf-8")
         legacy = paths.data_dir().parent / "opencode-workkit" / "plugins" / "x-custom-providers"
         legacy.mkdir(parents=True)
@@ -244,12 +265,13 @@ class CliTests(unittest.TestCase):
 
     def test_post_install_failure_respects_allow_failure(self):
         command = {"windows": "exit /b 7", "linux": "exit 7"}
-        self._set_post_install({"run": command, "allow_failure": True})
+        creates = ["plugins/engram.ts"]
+        self._set_post_install({"run": command, "allow_failure": True, "creates": creates})
         with contextlib.redirect_stderr(io.StringIO()) as errors:
             self.assertEqual(self._run("install"), 0)
         self.assertIn("post_install failed (ignored)", errors.getvalue())
         self.assertTrue((paths.config_dir() / "opencode.json").is_file())
-        self._set_post_install({"run": command, "allow_failure": False})
+        self._set_post_install({"run": command, "allow_failure": False, "creates": creates})
         self.assertEqual(self._run("install"), 1)
         self.assertTrue((paths.config_dir() / "opencode.json").is_file())
 
@@ -277,7 +299,7 @@ class CliTests(unittest.TestCase):
         self.assertTrue((target / "keep.txt").is_file())
         self.assertFalse(junction.exists())
 
-    def test_fresh_hook_failure_restores_only_config_and_agents(self):
+    def test_fresh_hook_failure_prints_the_full_backup_path(self):
         config_dir = paths.config_dir()
         config_dir.mkdir(parents=True)
         (config_dir / "opencode.json").write_text('{"model":"mine"}', encoding="utf-8")
@@ -287,25 +309,33 @@ class CliTests(unittest.TestCase):
         (config_dir / "plugins" / "keep").mkdir(parents=True)
         (config_dir / "plugins" / "keep" / "index.ts").write_text("// keep\n", encoding="utf-8")
         self._set_post_install({"run": {"windows": "exit /b 7", "linux": "exit 7"}})
-        self.assertEqual(self._run("install", "--fresh"), 1)
-        self.assertEqual((config_dir / "opencode.json").read_text(encoding="utf-8"), '{"model":"mine"}')
-        self.assertEqual((config_dir / "AGENTS.md").read_text(encoding="utf-8"), "my agents")
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(self._run("install", "--fresh"), 1)
         self.assertEqual((config_dir / "tui.json").read_text(encoding="utf-8"), '{"keep":"tui"}')
         self.assertFalse((config_dir / "notes.txt").exists())
         self.assertFalse((config_dir / "plugins" / "keep").exists())
-        self.assertEqual(len(list(config_dir.parent.glob("opencode_backup_*"))), 1)
+        backups = list(config_dir.parent.glob("opencode_backup_*"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn(f"fresh backup: {backups[0]}", errors.getvalue())
+        self.assertEqual((backups[0] / "opencode.json").read_text(encoding="utf-8"), '{"model":"mine"}')
+        self.assertEqual((backups[0] / "notes.txt").read_text(encoding="utf-8"), "old")
+        self.assertNotEqual((config_dir / "opencode.json").read_text(encoding="utf-8"), '{"model":"mine"}')
         self.assertTrue(list((paths.data_dir() / "workkit-backups").glob("*/opencode.json")))
         self.assertFalse((Path.home() / "post-install.txt").exists())
 
     def test_post_install_timeout_fails_and_allow_failure_survives_it(self):
-        command = {"windows": "ping -n 3 127.0.0.1 >nul 2>&1",
-                   "linux": "sleep 3 >/dev/null 2>&1"}
-        self._set_post_install({"run": command, "timeout_secs": 1})
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(self._run("install"), 1)
-        self._set_post_install({"run": command, "timeout_secs": 1, "allow_failure": True})
-        with contextlib.redirect_stderr(io.StringIO()) as errors:
-            self.assertEqual(self._run("install"), 0)
+        creates = ["plugins/engram.ts"]
+        self._set_post_install({"run": "x", "timeout_secs": 1, "creates": creates})
+        with mock.patch("workkit.packages.subprocess.run",
+                        side_effect=subprocess.TimeoutExpired("x", 1)):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(self._run("install"), 1)
+        self._set_post_install({"run": "x", "timeout_secs": 1, "allow_failure": True,
+                                "creates": creates})
+        with mock.patch("workkit.packages.subprocess.run",
+                        side_effect=subprocess.TimeoutExpired("x", 1)):
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(self._run("install"), 0)
         self.assertIn("post_install failed (ignored)", errors.getvalue())
 
     def test_disabling_a_package_removes_its_declared_creates(self):
@@ -372,7 +402,7 @@ class CliTests(unittest.TestCase):
                         path.parent.mkdir(parents=True)
                         path.write_text("x", encoding="utf-8")
             elif kind == "skill":
-                entry["commit"] = version
+                entry["version"] = version
                 entry["skill"] = ident
                 skill = config_dir / "skills" / ident / "SKILL.md"
                 skill.parent.mkdir(parents=True)
@@ -390,19 +420,30 @@ class CliTests(unittest.TestCase):
                     "type": "local", "command": ["x"],
                     "disabled": bool(package["mcp"].get("disabled")),
                 }
+            creates = sorted({path for step in package.get("post_install", [])
+                              for path in step.get("creates", [])})
+            for relative in creates:
+                created = config_dir / relative
+                created.parent.mkdir(parents=True, exist_ok=True)
+                created.write_text("x", encoding="utf-8")
+            if creates: entry["creates"] = creates
             manifest["installed"][ident] = entry
         (config_dir / "AGENTS.md").write_text("x", encoding="utf-8")
         (config_dir / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
         catalog.save_manifest(data, manifest)
         return binaries / ("engram.exe" if target.platform == "windows" else "engram")
 
-    def test_check_reports_ok_then_a_missing_binary_or_server(self):
+    def test_check_reports_ok_then_a_missing_binary_creates_or_server(self):
         engine = self._populate()
+        plugin = paths.config_dir() / "plugins" / "engram.ts"
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self._run("check"), 0)
             engine.unlink()
             self.assertEqual(self._run("check"), 1)
             engine.write_text("x", encoding="utf-8")
+            plugin.unlink()
+            self.assertEqual(self._run("check"), 1)
+            plugin.write_text("x", encoding="utf-8")
             value = json.loads((paths.config_dir() / "opencode.json").read_text(encoding="utf-8"))
             del value["mcp"]["servers"]["engram"]
             (paths.config_dir() / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
@@ -423,7 +464,16 @@ class CliTests(unittest.TestCase):
     def test_empty_sandbox_is_rejected(self):
         self.assertEqual(cli.main(["check", "--sandbox", ""]), 1)
 
-    def test_uninstall_removes_a_clean_clone_and_keeps_the_first_backup(self):
+    def test_dirty_ignores_the_generated_lock_file(self):
+        root = self.sandbox / "clone"
+        (root / ".git").mkdir(parents=True)
+        clean = mock.Mock(stdout="", returncode=0)
+        with mock.patch("workkit.cli.subprocess.run", side_effect=[clean, clean]) as run:
+            self.assertFalse(cli._dirty(root))
+        self.assertEqual(run.call_args_list[0].args[0][-2:],
+                         [".", ":(exclude)requirements-lock.json"])
+
+    def test_uninstall_removes_a_clean_clone_and_keeps_config_and_backups(self):
         self.assertEqual(self._run("install"), 0)
         data = paths.data_dir()
         stamp = data / "workkit-backups" / "2026-01-01"
@@ -444,10 +494,10 @@ class CliTests(unittest.TestCase):
         with mock.patch("workkit.cli._uninstall_cli") as uninstall_cli:
             self.assertEqual(self._run("uninstall", "--force"), 0)
         uninstall_cli.assert_called_once()
-        self.assertFalse((data / "workkit-manifest.json").exists())
-        self.assertFalse(stamp.exists())
+        self.assertTrue((data / "workkit-manifest.json").exists())
+        self.assertTrue((stamp / "opencode.json").is_file())
         self.assertEqual((first / "opencode.json").read_text(encoding="utf-8"), "first")
-        self.assertFalse((data / "env.sh").exists())
+        self.assertTrue((data / "env.sh").exists())
         self.assertFalse(clone.exists())
         self.assertTrue((paths.config_dir() / "opencode.json").exists())
 

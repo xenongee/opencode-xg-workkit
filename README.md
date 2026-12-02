@@ -4,11 +4,11 @@ Sets up a personal OpenCode V2 environment (plugins, MCP servers, CLIs, skills, 
 
 - **[requirements.json](requirements.json)** — hand-edited catalog (`"enabled": false` parks a package; `"mcp": {"disabled": true}` installs an MCP disabled by default; `"post_install": [{"run": "...", "creates": ["plugins/x.ts"]}]` runs a package-owned setup command after the config merge, and declared `creates` are removed when the package is disabled).
 - **[requirements-lock.json](requirements-lock.json)** — pinned versions and SHA-256 hashes, updated automatically.
-- **`~/.config/opencode/.env`** — API keys (copied from `<repo>/.env` when present, otherwise `.env.example`; only `*_KEY`/`*_TOKEN`/`*_SECRET`/`*_PASSWORD`/`*_COOKIE` names are published to the OS; an empty file skips OS environment writes).
+- **`~/.config/opencode/.env`** — API keys (copied from `<repo>/.env` when present, otherwise `.env.example`; every non-empty name outside the OS-reserved list (`PATH`, `HOME`, `TEMP`, …) is published to the OS; an empty file skips OS environment writes).
 
 ## Install & Use
 
-Requires Python 3.12+, `uv`, Git, Node.js 22.18+, and npm. Clone into `~/.cache/opencode-xg-workkit` (pulled by `update`; `uninstall` removes only a clean managed clone, never an editable checkout):
+Requires Python 3.12+, `uv`, Git, Node.js 22.18+, and npm. Clone into `~/.cache/opencode-xg-workkit` (pulled by `update`; `uninstall` removes only the CLI and a clean managed clone, never an editable checkout):
 
 ```sh
 git clone https://github.com/xenongee/opencode-xg-workkit ~/.cache/opencode-xg-workkit
@@ -23,7 +23,7 @@ workkit install --fresh  # back up ~/.config/opencode to opencode_backup_<ts> an
 workkit update           # git pull cache clone + update plugins, MCPs, and CLIs
 workkit update --all     # also update skills and regenerate AGENTS.md
 workkit check            # fast offline status check
-workkit uninstall        # remove Workkit CLI, a clean managed clone, manifest and OS env entries (keeps OpenCode and workkit-backups/first intact)
+workkit uninstall        # remove the Workkit CLI and a clean managed cache clone (keeps OpenCode config, manifest, backups and OS environment intact)
 ```
 
 ## Paths

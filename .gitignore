@@ -30,3 +30,5 @@ auth.json
 
 # Local planning notes, tasks and specs written by sessions; not part of a release.
 /docs/
+
+gendoc.sh

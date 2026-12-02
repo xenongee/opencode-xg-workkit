@@ -172,7 +172,7 @@ class PathTests(unittest.TestCase):
             self.assertFalse(junction.exists())
             self.assertTrue((target / "keep.txt").is_file())
 
-    def test_pull_clone_reports_stderr(self):
+    def test_pull_clone_resets_the_lock_then_reports_stderr(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             paths.sandbox(directory)
             clone = paths.cache_root()
@@ -180,10 +180,12 @@ class PathTests(unittest.TestCase):
             (clone / "requirements.json").write_text("{}", encoding="utf-8")
             os.environ["WORKKIT_REPO_ROOT"] = str(clone)
             result = mock.Mock(returncode=1, stdout="", stderr="denied")
-            with mock.patch("workkit.paths.subprocess.run", return_value=result):
+            with mock.patch("workkit.paths.subprocess.run", return_value=result) as run:
                 with self.assertRaises(OSError) as raised:
                     paths.pull_clone()
             self.assertIn("denied", str(raised.exception))
+            self.assertEqual(run.call_args_list[0].args[0][-3:],
+                             ["checkout", "--", "requirements-lock.json"])
 
 
 class ManifestTests(unittest.TestCase):
@@ -197,17 +199,21 @@ class ManifestTests(unittest.TestCase):
             catalog.save_manifest(directory, manifest)
             self.assertEqual(catalog.load_manifest(directory), manifest)
 
-    def test_managed_clone_lock_lives_in_data_dir(self):
+    def test_managed_clone_lock_stays_in_the_clone(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             paths.sandbox(directory)
             clone = paths.cache_root()
             clone.mkdir(parents=True)
             primary, fallback = catalog._lock_paths(clone)
-            self.assertEqual(primary, paths.data_dir() / "requirements-lock.json")
-            self.assertEqual(fallback, clone / "requirements-lock.json")
+            self.assertEqual(primary, clone / "requirements-lock.json")
+            self.assertIsNone(fallback)
             catalog.save_lock(clone, {"npm": {"x": {"version": "1"}}})
-            self.assertTrue((paths.data_dir() / "requirements-lock.json").is_file())
-            self.assertFalse((clone / "requirements-lock.json").exists())
+            self.assertTrue((clone / "requirements-lock.json").is_file())
+            self.assertFalse((paths.data_dir() / "requirements-lock.json").exists())
+            paths.data_dir().mkdir(parents=True)
+            (paths.data_dir() / "requirements-lock.json").write_text(
+                '{"npm": {"x": {"version": "0"}}}', encoding="utf-8")
+            self.assertEqual(catalog.load_lock(clone), {"npm": {"x": {"version": "1"}}})
 
     def test_sandbox_lock_stays_out_of_the_checkout(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):

@@ -215,7 +215,20 @@ def _relative(name):
         raise PackageError(f"unsafe skill path: {name!r}")
     return name
 
+def _declared_creates(package, entry):
+    declared = set(entry.get("creates") or [])
+    declared.update(path for step in package.get("post_install", []) for path in step.get("creates", []))
+    return declared
+
+
+def _creates_present(package, entry):
+    declared = _declared_creates(package, entry)
+    created = _created_paths({"creates": list(declared)})
+    return len(created) == len(declared) and all(path.exists() for _, path in created)
+
+
 def present(package, entry):
+    if not _creates_present(package, entry): return False
     kind = package["kind"]
     if kind in ("npm-plugin", "remote-mcp"): return True
     if kind == "local-plugin": return (paths.config_dir() / "plugins" / package["id"] / "package.json").is_file()

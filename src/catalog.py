@@ -171,8 +171,7 @@ def external(package):
 def _lock_paths(root):
     repo = Path(root) / "requirements-lock.json"
     dev = Path(__file__).resolve().parents[1]
-    managed = Path(root).resolve() == paths.cache_root().resolve()
-    if managed or (paths.sandboxed() and Path(root).resolve() == dev.resolve()):
+    if paths.sandboxed() and Path(root).resolve() == dev.resolve():
         return paths.data_dir() / "requirements-lock.json", repo
     return repo, None
 

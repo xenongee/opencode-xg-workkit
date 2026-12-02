@@ -61,15 +61,6 @@ def _fresh_backup(config_dir):
         paths.remove_path(entry)
     return backup
 
-def _restore_merged(config_file, agents_file, backup_dir):
-    restored = []
-    for target in (config_file, agents_file):
-        saved = backup_dir / target.name
-        if saved.is_file():
-            paths.atomic_write(target, saved.read_bytes(), 0o600)
-            restored.append(target.name)
-    return restored
-
 def _run_hooks(enabled, target):
     for package in enabled:
         if not package.get("post_install"): continue
@@ -88,7 +79,7 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
     remove_plugins = {entry["plugin"] for entry in stale if entry.get("plugin")}
     remove_servers = {entry["mcp"] for entry in stale if entry.get("mcp")}
     packages.migrate_providers(config_dir)
-    staged = []
+    staged, hooks = [], []
     for package in enabled:
         ident = package["id"]
         if (update_mode and not update_all and package["kind"] == "skill"
@@ -96,6 +87,7 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
         refresh = update_mode and (update_all or package["kind"] != "skill")
         _progress(f"{'update' if update_mode else 'install'}: {ident}")
         previous = installed.get(ident)
+        missing = previous is None or not packages.present(package, previous)
         entry = packages.stage(package, lock, target, previous=previous, refresh=refresh,
                                fresh=fresh, refresh_skill=update_all or not update_mode)
         entry.pop("artifacts", None)
@@ -104,16 +96,18 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
         else: entry.pop("creates", None)
         installed[ident] = entry
         staged.append(entry)
+        if package.get("post_install") and (fresh or missing or previous is None
+                                            or previous.get("version") != entry.get("version")):
+            hooks.append(package)
     stamp = _stamp()
     backups = paths.data_dir() / "workkit-backups"
     config_file = config.find_config(config_dir)
-    # Snapshot the two files a failed hook may leave changed; hooks run after the merge.
+    # Snapshot the two files a hook may change; hooks run after the merge.
     paths.backup_file(config_file, backups, stamp)
     paths.backup_file(config_dir / "AGENTS.md", backups, stamp)
-    backup = None
     if fresh:
-        _progress("install: fresh backup")
         backup = _fresh_backup(config_dir)
+        _progress(f"fresh backup: {backup}")
     for entry in stale:
         packages.remove(entry, target)
         _progress(f"removed {entry.get('kind')} package")
@@ -146,15 +140,11 @@ def _sync(root, requirements, lock, target, *, fresh, update_mode, update_all=Fa
             _progress("AGENTS.md: updated")
     catalog.save_manifest(paths.data_dir(), manifest)
     for note in packages.migrate(): _progress(note)
-    try:
-        _run_hooks(enabled, target)
-    except packages.PackageError:
-        # Fresh is destructive: put the user's config and AGENTS.md back from the pre-merge copy.
-        if fresh:
-            restored = _restore_merged(config_file, config_dir / "AGENTS.md", backups / stamp)
-            if restored: _progress(f"install: restored {', '.join(restored)}")
-        raise
-    if backup is not None: _progress(f"fresh backup: {backup}")
+    _run_hooks(hooks, target)
+    if hooks and config.update_config(config_file, plugins=plugins, servers=servers,
+                                      remove_plugins=remove_plugins, remove_servers=remove_servers,
+                                      disable=disable, enable=enable):
+        _progress("config: restored Workkit entries")
 
 def _install_or_update(args, target, update):
     if update: paths.pull_clone()
@@ -163,7 +153,7 @@ def _install_or_update(args, target, update):
     lock = catalog.load_lock(root)
     packages.resolve(root, requirements, lock, refresh=update, skills=update and getattr(args, "all", False))
     env.ensure_template(root)
-    env.apply(env.parse(), {name for package in requirements for name in package.get("env", [])})
+    env.apply(env.parse())
     _sync(root, requirements, lock, target, fresh=getattr(args, "fresh", False), update_mode=update,
           update_all=getattr(args, "all", False))
 
@@ -192,14 +182,13 @@ def _check(target):
         ident = package["id"]
         entry = manifest["installed"].get(ident)
         mcp = (package.get("mcp") or {}).get("name")
-        ok = entry is not None
+        ok = entry is not None and packages.present(package, entry)
+        if ok and package["kind"] == "npm-plugin": ok = entry.get("plugin") in plugin_names
+        if ok and mcp: ok = mcp in servers
         if ok:
-            if package["kind"] == "npm-plugin": ok = entry.get("plugin") in plugin_names
-            elif mcp: ok = mcp in servers and packages.present(package, entry)
-            else: ok = packages.present(package, entry)
             expected = catalog.version_of(package, lock)
-            actual = entry.get("version") or entry.get("commit")
-            if ok and expected is not None and actual != expected:
+            actual = entry.get("version")
+            if expected is not None and actual != expected:
                 lines.append(f"{ident}: version {actual} != lock {expected}")
                 ok = False
         if not ok:
@@ -220,7 +209,8 @@ def _check(target):
 
 def _dirty(root):
     if not (root / ".git").exists(): return False
-    status = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True)
+    status = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", ".",
+                             ":(exclude)requirements-lock.json"], capture_output=True, text=True)
     log = subprocess.run(["git", "-C", str(root), "log", "@{u}..HEAD", "--oneline"], capture_output=True, text=True)
     return bool(status.stdout.strip()) or log.returncode != 0 or bool(log.stdout.strip())
 
@@ -268,15 +258,9 @@ def _uninstall(args, target):
             clone_path = str(clone)
             if os.name != "nt" or paths.sandboxed():
                 shutil.rmtree(clone, ignore_errors=True); clone_path = ""
-    (paths.data_dir() / "workkit-manifest.json").unlink(missing_ok=True)
-    backups = paths.data_dir() / "workkit-backups"
-    if backups.is_dir():
-        for item in backups.iterdir():
-            if item.name != "first": paths.remove_path(item)
-    env.cleanup()
     _uninstall_cli(clone_path)
-    print("workkit uninstall: removed the Workkit manifest, update backups, OS environment entries and CLI; "
-          "kept workkit-backups/first; OpenCode is untouched.")
+    print("workkit uninstall: removed the Workkit CLI and any verified managed cache clone; "
+          "kept the OpenCode config, manifest, backups and OS environment untouched.")
     return 0
 
 def main(argv=None):
@@ -291,7 +275,7 @@ def main(argv=None):
     for name, text in (("install", "install enabled packages and merge the OpenCode config"),
                        ("update", "refresh plugins, MCP servers and CLIs"),
                        ("check", "offline check of the installed environment"),
-                       ("uninstall", "remove the Workkit CLI, cache clone and manifest")):
+                       ("uninstall", "remove the Workkit CLI and managed cache clone")):
         command = commands.add_parser(name, help=text)
         command.add_argument("--sandbox", help=argparse.SUPPRESS, dest="sandbox_sub", default=argparse.SUPPRESS)
         if name == "install":

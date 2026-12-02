@@ -97,6 +97,8 @@ def pull_clone() -> None:
     clone = cache_root()
     if repo_root().resolve() != clone.resolve():
         return
+    subprocess.run(["git", "-C", str(clone), "checkout", "--", "requirements-lock.json"],
+                   capture_output=True, text=True, check=False)
     result = subprocess.run(["git", "-C", str(clone), "pull", "--ff-only"], capture_output=True, text=True)
     if result.returncode:
         raise OSError(f"git pull failed: {(result.stderr or result.stdout).strip()}")

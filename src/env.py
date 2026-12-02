@@ -9,7 +9,6 @@ from workkit import paths
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL", re.IGNORECASE)
-_PUBLISH = re.compile(r"_(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL)\Z", re.IGNORECASE)
 _RESERVED = {"PATH", "HOME", "USERPROFILE", "COMSPEC", "SYSTEMROOT", "WINDIR", "PATHEXT", "TEMP", "TMP",
              "SHELL", "USER", "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
              "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}
@@ -88,13 +87,13 @@ def redact(text: str, values: dict[str, str] | None = None) -> str:
             text = text.replace(value, "***")
     return text
 
-def _publishable(values: dict[str, str], allowed=()) -> dict[str, str]:
+def _publishable(values: dict[str, str]) -> dict[str, str]:
     return {name: value for name, value in values.items()
-            if value and name.upper() not in _RESERVED and (name in allowed or _PUBLISH.search(name))}
+            if value and name.upper() not in _RESERVED}
 
-def apply(values: dict[str, str], allowed=()) -> tuple[str, ...]:
-    """Publish only secret-like or package-requested keys; never PATH/HOME or a sandbox."""
-    values = _publishable(values, allowed)
+def apply(values: dict[str, str]) -> tuple[str, ...]:
+    """Publish every non-empty key except OS-reserved names; never write from a sandbox."""
+    values = _publishable(values)
     if not values or paths.sandboxed(): return ()
     return _windows(values) if os.name == "nt" else _posix(values)
 
@@ -124,37 +123,6 @@ def _windows(values):
             winreg.SetValueEx(key, name, 0, kind, value); changed.append(name)
     if changed: _notify()
     return ("HKCU\\Environment",) if changed else ()
-
-def cleanup(values=None):
-    """Remove only the environment entries and profile blocks Workkit published."""
-    try:
-        values = _publishable(values if values is not None else parse())
-    except EnvironmentError:
-        values = _publishable(values or {})
-    if os.name == "nt" and not paths.sandboxed():
-        _windows_cleanup(values)
-        return
-    (paths.data_dir() / "env.sh").unlink(missing_ok=True)
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    (config_home / "environment.d" / "opencode-workkit.conf").unlink(missing_ok=True)
-    for profile in (Path.home() / ".profile", Path.home() / ".bashrc"):
-        if not profile.is_file(): continue
-        text = profile.read_text(encoding="utf-8")
-        stripped = _strip_block(text)
-        if stripped != text: paths.atomic_write(profile, stripped.encode("utf-8"), 0o644)
-
-def _windows_cleanup(values):
-    import winreg
-
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
-                            winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
-            for name in values:
-                try: winreg.DeleteValue(key, name)
-                except FileNotFoundError: pass
-    except FileNotFoundError:
-        return
-    _notify()
 
 def _strip_block(text):
     start = text.find(_MARKER)

@@ -43,44 +43,11 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn("XDG_DATA_HOME", (Path.home() / ".profile").read_text(encoding="utf-8"))
             self.assertEqual(len(changed), 4)
 
-    def test_publishable_drops_reserved_and_unknown_names(self):
-        values = {"PATH": "x", "HOME": "y", "EXA_API_KEY": "z", "CUSTOM": "q"}
-        self.assertEqual(env._publishable(values, {"CUSTOM"}),
-                         {"EXA_API_KEY": "z", "CUSTOM": "q"})
-
-    def test_cleanup_removes_created_env_files_and_profile_block(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
-            paths.sandbox(directory)
-            (Path.home() / ".profile").write_text("user line\n", encoding="utf-8")
-            env._posix({"EXA_API_KEY": "x"})
-            conf = Path(os.environ["XDG_CONFIG_HOME"]) / "environment.d" / "opencode-workkit.conf"
-            env.cleanup({"EXA_API_KEY": "x"})
-            self.assertFalse((paths.data_dir() / "env.sh").exists())
-            self.assertFalse(conf.exists())
-            text = (Path.home() / ".profile").read_text(encoding="utf-8")
-            self.assertIn("user line", text)
-            self.assertNotIn(env._MARKER, text)
-
-    def test_windows_cleanup_deletes_values(self):
-        import sys
-
-        class Key:
-            def __enter__(self): return self
-            def __exit__(self, *args): return False
-
-        class Winreg:
-            HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE = object(), 1, 2
-
-            def __init__(self): self.deleted = []
-
-            def OpenKey(self, *args): return Key()
-
-            def DeleteValue(self, key, name): self.deleted.append(name)
-
-        fake = Winreg()
-        with mock.patch.dict(sys.modules, {"winreg": fake}), mock.patch("workkit.env._notify"):
-            env._windows_cleanup({"EXA_API_KEY": "x"})
-        self.assertEqual(fake.deleted, ["EXA_API_KEY"])
+    def test_publishable_keeps_every_non_reserved_name(self):
+        values = {"PATH": "x", "HOME": "y", "EXA_API_KEY": "z", "P4DA_BASE_URL": "u",
+                  "GENIUS_TIMEOUT": "5", "GH_PAT": "p", "EMPTY": ""}
+        self.assertEqual(env._publishable(values), {
+            "EXA_API_KEY": "z", "P4DA_BASE_URL": "u", "GENIUS_TIMEOUT": "5", "GH_PAT": "p"})
 
     def test_windows_preserves_reg_expand_sz(self):
         import ctypes
@@ -367,6 +334,7 @@ class InstallTests(unittest.TestCase):
             repo = root / "repo"
             plugin = repo / "setup" / "plugins" / "x-custom-providers"
             plugin.mkdir(parents=True)
+            (repo / "requirements.json").write_text("{}", encoding="utf-8")
             (plugin / "index.ts").write_text("export default {}\n", encoding="utf-8")
             (plugin / "package.json").write_text(
                 json.dumps({"name": "p", "dependencies": {"@opencode/plugin": "1.0.0"}}), encoding="utf-8"
@@ -422,6 +390,23 @@ class InstallTests(unittest.TestCase):
             skill.parent.mkdir(parents=True)
             skill.write_text("x", encoding="utf-8")
             self.assertTrue(packages.present(package, entry))
+
+    def test_present_requires_declared_creates_for_every_kind(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            paths.sandbox(directory)
+            package = {"id": "engram", "kind": "release",
+                       "post_install": [{"run": "x", "creates": ["plugins/engram.ts"]}]}
+            entry = {"bin": "engram", "mcp": "engram", "creates": ["plugins/engram.ts"]}
+            (paths.bin_dir() / "engram").parent.mkdir(parents=True, exist_ok=True)
+            (paths.bin_dir() / "engram").write_text("x", encoding="utf-8")
+            self.assertFalse(packages.present(package, entry))
+            plugin = paths.config_dir() / "plugins" / "engram.ts"
+            plugin.parent.mkdir(parents=True)
+            plugin.write_text("x", encoding="utf-8")
+            self.assertTrue(packages.present(package, entry))
+            plugin.unlink()
+            entry.pop("creates")
+            self.assertFalse(packages.present(package, entry))
 
     def test_post_install_platform_map_string_and_failure(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
