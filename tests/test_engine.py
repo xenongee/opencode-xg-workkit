@@ -328,6 +328,58 @@ class InstallTests(unittest.TestCase):
                 (destination / "providers.json").read_text(encoding="utf-8"), '{"user": true}'
             )
 
+    def test_local_sources_restage_only_when_their_digest_changes(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            root = Path(directory)
+            repo = root / "repo"
+            plugin = repo / "setup" / "plugins" / "x-custom-providers"
+            (plugin / "tests").mkdir(parents=True)
+            (plugin / "index.ts").write_bytes(b"export default {}\r\n")
+            (plugin / "package.json").write_text(json.dumps({"name": "p"}), encoding="utf-8")
+            (plugin / "tests" / "cost.test.ts").write_text("test", encoding="utf-8")
+            script = repo / "setup" / "mcp" / "x-4pda" / "x-4pda.py"
+            script.parent.mkdir(parents=True)
+            script.write_bytes(b"print('ok')\n")
+            (repo / "requirements.json").write_text("{}", encoding="utf-8")
+            os.environ["WORKKIT_REPO_ROOT"] = str(repo)
+            paths.sandbox(root / "sandbox")
+            lock = {"npm": {"x-custom-providers": {"sdk_version": "2.4.3"}}}
+            target = paths.detect_platform()
+            source_package = {"id": "x-custom-providers", "kind": "local-plugin", "preserve": ["providers.json"]}
+            plugin_entry = {"kind": "local-plugin", "version": "2.4.3", "plugins": "x-custom-providers",
+                            "digest": packages.source_digest(source_package)}
+            (plugin / "index.ts").write_bytes(b"export default {}\n")
+            self.assertEqual(packages.source_digest(source_package), plugin_entry["digest"])
+            destination = paths.config_dir() / "plugins" / "x-custom-providers"
+            destination.mkdir(parents=True)
+            (destination / "package.json").write_text("{}", encoding="utf-8")
+            (destination / "providers.json").write_text('{"user": true}', encoding="utf-8")
+            with mock.patch.object(packages, "_run") as run:
+                self.assertIs(packages.stage(source_package, lock, target, previous=plugin_entry), plugin_entry)
+                self.assertEqual(run.call_count, 0)
+                (plugin / "index.ts").write_bytes(b"export default { changed: true }\n")
+                rebuilt = packages.stage(source_package, lock, target, previous=plugin_entry)
+                self.assertEqual(run.call_count, 1)
+                self.assertNotEqual(rebuilt["digest"], plugin_entry["digest"])
+                packages.publish(rebuilt)
+            self.assertEqual((destination / "providers.json").read_text(), '{"user": true}')
+            self.assertFalse((destination / "tests").exists())
+
+            mcp_package = {"id": "x-4pda", "kind": "local-mcp", "source": "setup/mcp/x-4pda/x-4pda.py",
+                           "script": "4pda.py", "deps": ["mcp>=1.6,<2", "httpx"],
+                           "mcp": {"name": "x_forum_4pda"}}
+            with mock.patch.object(packages, "_run"):
+                mcp_entry = packages.stage(mcp_package, lock, target)
+            with mock.patch.object(packages, "_run") as run:
+                self.assertIs(packages.stage(mcp_package, lock, target, previous=mcp_entry), mcp_entry)
+                self.assertEqual(run.call_count, 0)
+                script.write_bytes(b"print('ok')\r\n")
+                self.assertEqual(packages.source_digest(mcp_package), mcp_entry["digest"])
+                script.write_bytes(b"print('changed')\n")
+                rebuilt = packages.stage(mcp_package, lock, target, previous=mcp_entry)
+                self.assertEqual(run.call_count, 1)
+                self.assertNotEqual(rebuilt["digest"], mcp_entry["digest"])
+
     def test_fresh_stage_prefers_a_migrated_legacy_providers_json(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             root = Path(directory)

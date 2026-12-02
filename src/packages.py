@@ -322,13 +322,33 @@ def _uv_mcp(package, lock, target):
     return {"kind": "uv-mcp", "version": version, "bin": name, "package": package["package"],
             "mcp": (package.get("mcp") or {}).get("name")}
 
+def source_digest(package):
+    """Hash a local package's own sources; CRLF and LF hash the same."""
+    kind = package["kind"]
+    if kind not in ("local-plugin", "local-mcp"): return None
+    root, digest = paths.repo_root(), hashlib.sha256()
+    if kind == "local-plugin":
+        source = root / "setup" / "plugins" / package["id"]
+        for item in sorted(source.rglob("*")):
+            relative = item.relative_to(source)
+            if not item.is_file() or item.is_symlink(): continue
+            if relative.parts[0] in ("node_modules", "tests"): continue
+            if item.suffix not in (".ts", ".js", ".mjs", ".cjs") and item.name != "package.json": continue
+            digest.update(relative.as_posix().encode("utf-8") + b"\0")
+            digest.update(item.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        return digest.hexdigest()
+    digest.update((root / package["source"]).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    digest.update("\n".join(package["deps"]).encode("utf-8"))
+    return digest.hexdigest()
+
 def _local_mcp(package):
     paths.atomic_write(paths.data_dir() / "mcp" / package["script"],
                        (paths.repo_root() / package["source"]).read_bytes(), 0o600)
     arguments = [_uv(), "run", "--no-project", "--isolated"]
     for dependency in package["deps"]: arguments += ["--with", dependency]
     _run([*arguments, "--", "python", "-c", "import mcp"])
-    return {"kind": "local-mcp", "script": f"mcp/{package['script']}", "mcp": package["mcp"]["name"]}
+    return {"kind": "local-mcp", "script": f"mcp/{package['script']}", "mcp": package["mcp"]["name"],
+            "digest": source_digest(package)}
 
 def _copy_runtime(source, staging):
     for item in sorted(source.rglob("*")):
@@ -353,7 +373,8 @@ def _local_plugin(package, lock):
         chosen = destination / name if (destination / name).is_file() else source / name
         if chosen.is_file(): shutil.copy2(chosen, staging / name)
     _run([*_npm(), "install", "--omit=dev", "--package-lock=false", "--bin-links=false"], cwd=staging)
-    return {"kind": "local-plugin", "version": lock["npm"][ident]["sdk_version"], "plugins": ident}
+    return {"kind": "local-plugin", "version": lock["npm"][ident]["sdk_version"], "plugins": ident,
+            "digest": source_digest(package)}
 
 def _stage_local_skill(ident):
     source, staging = paths.repo_root() / "setup" / "skills" / ident, paths.data_dir() / "staging" / "skills" / ident
@@ -399,8 +420,10 @@ def stage(package, lock, target, *, previous=None, refresh=False, fresh=False, r
     if version is None and catalog.external(package):
         raise PackageError(f"{package['id']} has no requirements-lock.json entry")
     kind = package["kind"]
+    digest = source_digest(package)
     if not refresh and not (fresh and kind in ("local-plugin", "skill")) and previous \
-            and previous.get("version") == version and present(package, previous):
+            and previous.get("version") == version and present(package, previous) \
+            and (digest is None or previous.get("digest") == digest):
         if kind == "npm-cli" and package.get("local_skill") and refresh_skill:
             _stage_local_skill(package["local_skill"])
             previous["skill"] = package["local_skill"]

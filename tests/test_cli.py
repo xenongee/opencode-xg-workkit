@@ -54,6 +54,9 @@ class CliTests(unittest.TestCase):
             shutil.copy2(ROOT / name, self.repo / name)
         shutil.copytree(ROOT / "setup" / "instructions", self.repo / "setup" / "instructions")
         shutil.copytree(ROOT / "setup" / "skills", self.repo / "setup" / "skills")
+        shutil.copytree(ROOT / "setup" / "plugins", self.repo / "setup" / "plugins",
+                        ignore=shutil.ignore_patterns("node_modules", "tests"))
+        shutil.copytree(ROOT / "setup" / "mcp", self.repo / "setup" / "mcp")
         os.environ["WORKKIT_REPO_ROOT"] = str(self.repo)
         self.hook = self.sandbox / "post_install.py"
         self.hook.write_text(HOOK, encoding="utf-8")
@@ -192,8 +195,6 @@ class CliTests(unittest.TestCase):
 
     def test_fresh_keeps_the_legacy_providers_json(self):
         plugin_source = self.repo / "setup" / "plugins" / "x-custom-providers"
-        shutil.copytree(ROOT / "setup" / "plugins" / "x-custom-providers", plugin_source,
-                        ignore=shutil.ignore_patterns("node_modules", "tests"))
         (plugin_source / "providers.json").write_text('{"repo": true}', encoding="utf-8")
         legacy = paths.data_dir().parent / "opencode-workkit" / "plugins" / "x-custom-providers"
         legacy.mkdir(parents=True)
@@ -387,6 +388,7 @@ class CliTests(unittest.TestCase):
                 value["plugins"].append(f"{package['package']}@{version}")
             elif kind == "local-plugin":
                 entry["version"] = version
+                entry["digest"] = packages.source_digest(package)
                 plugin = config_dir / "plugins" / ident / "package.json"
                 plugin.parent.mkdir(parents=True)
                 plugin.write_text("{}", encoding="utf-8")
@@ -410,6 +412,7 @@ class CliTests(unittest.TestCase):
                 skill.write_text("x", encoding="utf-8")
             elif kind == "local-mcp":
                 entry["script"] = f"mcp/{package['script']}"
+                entry["digest"] = packages.source_digest(package)
                 script = data / "mcp" / package["script"]
                 script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text("x", encoding="utf-8")
@@ -449,6 +452,17 @@ class CliTests(unittest.TestCase):
             del value["mcp"]["servers"]["engram"]
             (paths.config_dir() / "opencode.json").write_text(json.dumps(value), encoding="utf-8")
             self.assertEqual(self._run("check"), 1)
+
+    def test_check_fails_when_local_sources_changed(self):
+        self._populate()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self._run("check"), 0)
+        source = self.repo / "setup" / "plugins" / "x-workkit" / "commands.ts"
+        source.write_text(source.read_text(encoding="utf-8") + "\n// changed\n", encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(self._run("check"), 1)
+        self.assertIn("x-workkit: local sources changed (run workkit install)", output.getvalue())
 
     def test_check_fails_when_bin_dir_is_not_on_path(self):
         self._populate()

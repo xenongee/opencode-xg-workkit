@@ -191,6 +191,10 @@ def _check(target):
             if expected is not None and actual != expected:
                 lines.append(f"{ident}: version {actual} != lock {expected}")
                 ok = False
+            digest = packages.source_digest(package)
+            if digest is not None and entry.get("digest") != digest:
+                lines.append(f"{ident}: local sources changed (run workkit install)")
+                ok = False
         if not ok:
             failures.append(ident)
             lines.append(f"{ident}: missing")
