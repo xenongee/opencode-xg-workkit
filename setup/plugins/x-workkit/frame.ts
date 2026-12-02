@@ -5,8 +5,10 @@ import type { Plugin } from "@opencode/plugin"
  *
  * The frame is stored per session so it never reaches a subagent, whose context
  * hook runs under its own child session ID. It is written by `/x-execute`, replaced
- * by the next `/x-execute`, released by `/x-execute done`, and `MAX_AGE_MS` bounds
- * a stale frame left behind by a session the user resumed much later.
+ * by the next `/x-execute`, released by `/x-execute done`, and dropped when the
+ * session switches phase with `/x-plan`, `/x-spec`, `/x-tasks` or `/x-review`.
+ * `MAX_AGE_MS` bounds a stale frame left behind by a session the user resumed
+ * much later.
  *
  * Active skills are kept in memory only: they are a hint for the compaction
  * summarizer in this process, not state that must outlive it.
@@ -70,13 +72,17 @@ export async function writeFrame(ctx: Plugin.Context, sessionID: string, boundar
     }
 }
 
-export async function clearFrame(ctx: Plugin.Context, sessionID: string): Promise<void> {
-    clearSkills(sessionID)
+export async function dropFrame(ctx: Plugin.Context, sessionID: string): Promise<void> {
     try {
         await ctx.storage.remove(`${KEY}:${sessionID}`)
     } catch {
         // A missing entry is already the cleared state.
     }
+}
+
+export async function clearFrame(ctx: Plugin.Context, sessionID: string): Promise<void> {
+    clearSkills(sessionID)
+    await dropFrame(ctx, sessionID)
 }
 
 export function frameText(frame: Frame): string {

@@ -24,8 +24,10 @@ export default Plugin.define({
             registrations.push(await ctx.session.hook("context", async (input) => {
                 const hint = ROLE_HINTS[input.agent]
                 if (hint) input.system.push({ type: "text", text: hint })
-                const frame = await readFrame(ctx, input.sessionID)
-                if (frame) input.system.push({ type: "text", text: frameText(frame) })
+                if (input.agent === "build") {
+                    const frame = await readFrame(ctx, input.sessionID)
+                    if (frame) input.system.push({ type: "text", text: frameText(frame) })
+                }
             }))
 
             // Only the summarizer sees the frame and the loaded skills; execution rules stay out.

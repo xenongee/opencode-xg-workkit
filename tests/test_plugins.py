@@ -53,6 +53,50 @@ class XWorkkitPluginTests(unittest.TestCase):
         self.assertIn("...invocation.prompt", commands)
         self.assertIn("delivery: invocation.delivery", commands)
 
+    def test_phase_commands_drop_frame_and_prompts_carry_new_rules(self):
+        index = (PLUGIN / "index.ts").read_text(encoding="utf-8")
+        context = index.split('hook("context"', 1)[1].split('hook("compaction"', 1)[0]
+        self.assertRegex(
+            context,
+            r'if \(input\.agent === "build"\) \{\s*const frame = await readFrame\(ctx, input\.sessionID\)\s*'
+            r'if \(frame\) input\.system\.push\(\{ type: "text", text: frameText\(frame\) \}\)\s*\}',
+        )
+
+        frame = (PLUGIN / "frame.ts").read_text(encoding="utf-8")
+        drop = frame.split("export async function dropFrame", 1)[1].split("export async function clearFrame", 1)[0]
+        self.assertIn("ctx.storage.remove", drop)
+        self.assertNotIn("clearSkills", drop)
+        self.assertIn("await dropFrame(ctx, sessionID)", frame.split("export async function clearFrame", 1)[1])
+
+        commands = (PLUGIN / "commands.ts").read_text(encoding="utf-8")
+        self.assertIn('import { clearFrame, dropFrame, writeFrame } from "./frame.ts"', commands)
+        self.assertIn('const PHASE_COMMANDS = new Set(["x-plan", "x-spec", "x-tasks", "x-review"])', commands)
+        self.assertIn('const WRITE_COMMANDS = new Set(["x-spec", "x-tasks"])', commands)
+        phase = commands.split('if (PHASE_COMMANDS.has(command.name)) {', 1)[1].split("}", 1)[0]
+        self.assertIn("await dropFrame(ctx, invocation.sessionID)", phase)
+        self.assertNotIn("clearFrame", phase)
+        self.assertIn(
+            "WRITE_COMMANDS.has(command.name) && (await isReadOnly(ctx, invocation.sessionID))",
+            commands,
+        )
+        self.assertIn("if (mentions.length === 0) return { text: raw, mentions }", commands)
+        self.assertIn('raw.replace(pattern, "").trim()', commands)
+        self.assertIn("extractSlashMentions", commands)
+        self.assertIn("shortcut:", commands)
+        self.assertIn("readOnlyNotice(command.name, raw)", commands)
+        self.assertIn("mentionNotice(mentions)", commands)
+        for block, neighbour in (("x-spec", "x-tasks"), ("x-tasks", "x-execute")):
+            prompt = commands.split(f'name: "{block}"', 1)[1].split(f'name: "{neighbour}"', 1)[0]
+            self.assertIn("Do not save", prompt)
+            self.assertIn("openchamber_knowledge", prompt)
+            self.assertIn("unless", prompt)
+        review = commands.split('name: "x-review"', 1)[1]
+        self.assertIn("Product and code", review)
+        self.assertIn("Paperwork and harness", review)
+        plan = commands.split('name: "x-plan"', 1)[1].split('name: "x-spec"', 1)[0]
+        self.assertIn("`build`", plan)
+        self.assertIn("`/x-spec`", plan)
+
     def test_ask_rules_cover_destructive_git(self):
         agents = (PLUGIN / "agents.ts").read_text(encoding="utf-8")
         for resource in ("git push*", "git reset --hard*", "git clean -*f*"):

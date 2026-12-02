@@ -213,8 +213,8 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("markitdown", names)
         value["mcp"]["servers"]["markitdown"]["disabled"] = False
         self.assertIn("markitdown", config.active_instructions(packages_list, value))
-        text = config.render_agents(ROOT / "setup", paths.Target("linux", "x86_64"), ["ponytail"])
-        self.assertIn("components/ponytail.md", text)
+        text = config.render_agents(ROOT / "setup", paths.Target("linux", "x86_64"), ["taskmd"])
+        self.assertIn("components/taskmd.md", text)
         self.assertNotIn("components/markitdown.md", text)
         self.assertIn("instructions/linux.md", text)
 

@@ -3,8 +3,7 @@
     {
       "id": "ponytail",
       "kind": "npm-plugin",
-      "package": "@dietrichgebert/ponytail",
-      "instructions": "ponytail"
+      "package": "@dietrichgebert/ponytail"
     },
     {
       "id": "engram",

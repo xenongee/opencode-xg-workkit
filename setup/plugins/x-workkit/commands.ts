@@ -1,6 +1,6 @@
 import type { PromptInput } from "@opencode/schema/prompt-input"
 import type { Plugin } from "@opencode/plugin"
-import { clearFrame, writeFrame } from "./frame.ts"
+import { clearFrame, dropFrame, writeFrame } from "./frame.ts"
 
 /** The public registration handle; `@opencode/plugin` does not re-export the type. */
 type Registration = { readonly dispose: () => Promise<void> }
@@ -26,8 +26,20 @@ interface Command {
 /** `/x-execute done` releases the frame instead of starting a new one. */
 const RELEASE = new Set(["done", "close", "off", "clear", "stop"])
 
+const PHASE_COMMANDS = new Set(["x-plan", "x-spec", "x-tasks", "x-review"])
+const WRITE_COMMANDS = new Set(["x-spec", "x-tasks"])
+
 export function isRelease(argument: string): boolean {
     return RELEASE.has(argument.trim().toLowerCase())
+}
+
+function readOnlyNotice(commandName: string, raw: string): string {
+    const repeat = raw ? `/${commandName} ${raw}` : `/${commandName}`
+    return `Эта сессия работает под read-only агентом \`plan\`, поэтому ничего не записано. Переключись на \`build\` и повтори \`${repeat}\`.`
+}
+
+function mentionNotice(mentions: readonly string[]): string {
+    return `Пользователь также упомянул: ${mentions.join(", ")}. Если навык с таким именем есть — загрузи его инструментом \`skill\`; если это команда плагина — скажи, что её нужно отправить отдельным сообщением.`
 }
 
 const framing = (title: string, body: string[]): string => [
@@ -43,24 +55,27 @@ export const COMMANDS: Command[] = [
             argument ? `Idea: ${argument}` : "Idea: (not given; ask for one line before planning).",
             "",
             "1. Read the code this touches before proposing anything: `codebase-memory-mcp` for structure (when available), `ast-grep run -p '<pattern>' -l <lang>` or `grep` for call sites, the real schemas and tests.",
-            "2. Name the blast radius: which contracts change, who consumes them, what has to be migrated together.",
+            "2. Name what else this change affects: which contracts change, who calls or depends on them, and what must be updated together.",
             "3. Verify the external API instead of recalling it: `context7` or `gh_grep` when available, otherwise say it is unverified.",
-            "4. Work through only the forks this repository does not already decide, using `grilling` if it is available; do not ask what the codebase answers.",
+            "4. Work through only the forks this repository does not already decide, using `grilling` if it is available; do not ask what the codebase answers. Before asking, explain in 2-3 sentences what you found in the code, and ask no more than 2-3 questions per round.",
             "5. Return a compact plan: ordered steps, the check for each, and the risk you cannot remove.",
             "",
             "Do not edit files or run state-changing commands; this is investigation plus a plan.",
             "Keep the current agent and stop for approval.",
+            "Recommend the route using the same rule as AGENTS.md: if the change does not touch a contract, stays within one module and fits in one short session, recommend switching to `build` and executing the plan directly (without `/x-spec` or `/x-tasks`); if it touches a contract, spans several modules or needs more than one session, recommend `/x-spec`, then `/x-tasks`.",
         ]),
     },
     {
         name: "x-spec",
-        description: "Write or update a compact spec with blast radius and a checkable Definition of Done",
+        description: "Write or update a compact spec with affected callers and checkable acceptance checks",
         prompt: (argument) => framing("Spec", [
             argument ? `Context: ${argument}` : "Context: from this conversation.",
             "",
             "Write the spec to `docs/specs/`, or update the spec already covering this work; do not create a second one.",
-            "Include: the goal in one paragraph, the contracts that change, every consumer and migration, the invariants that must hold, and the alternatives you rejected with the reason.",
-            "Definition of Done must be machine-checkable: the exact command or assertion, the expected exit status, and the file that carries the result. \"Works correctly\" is not a criterion.",
+            "Do not save the spec to `openchamber_knowledge` (Plans/Todos) unless the user explicitly asks for it; write only real files in `docs/specs/`.",
+            "If a permanent spec for this component already exists, update it as the target behavior, not as a migration history.",
+            "Include: the goal in one paragraph, the contracts that change, every consumer and migration, what must stay true, and the alternatives you rejected with the reason.",
+            "Acceptance checks must be a table of real commands the project already uses (`npm run ...`, `uv run ...`, test scripts): the command, the expected exit code and where to see the result. Do not put one-off `rg` or shell one-liners with `|` and escaping into a markdown table. \"Works correctly\" is not a criterion.",
             "Link the source you relied on instead of inlining it, so the spec stays short.",
             "",
             "Then stop and ask for review; do not start implementing.",
@@ -73,6 +88,7 @@ export const COMMANDS: Command[] = [
             argument ? `Spec: ${argument}` : "Spec: the one just discussed.",
             "",
             "Queue: use the `task-dir` from `.taskmd.yaml` when present, else the existing `./tasks`, else `./docs/tasks` with `task-dir: ./docs/tasks`; never create a second queue.",
+            "Do not save the tasks to `openchamber_knowledge` (Plans/Todos) unless the user explicitly asks for it; write only real files in the queue (`task-dir` from `.taskmd.yaml`, else `./tasks`, else `./docs/tasks`).",
             "Read the spec and the change surface first, then create one task per independently verifiable unit, not per file.",
             "Each entry needs: an imperative title, `dependencies`, `touches`, `context` paths, and a `verify` list whose steps really fail on a broken result.",
             "Prefer four to eight steps per task; split anything that would need more than one session to verify.",
@@ -105,15 +121,32 @@ export const COMMANDS: Command[] = [
             argument ? `Target: ${argument}` : "Target: the current working tree against its base; confirm the base before reading.",
             "",
             "Hand this to a fresh `@general` subagent with only the target and the requirements, so it is not anchored by this conversation.",
-            "For code: follow `ponytail-review` if that skill is available. Read the connected code, not only the diff; check the blast radius with `codebase-memory-mcp` or `ast-grep` when available, and run `jscpd` on a large diff when it is installed.",
-            "For a spec: check it against the real code, not against itself; list hidden assumptions, contradictions and criteria that cannot fail.",
+            "For code: follow `ponytail-review` if that skill is available. Read the connected code, not only the diff; check affected callers and consumers with `codebase-memory-mcp` or `ast-grep` when available, and run `jscpd` on a large diff when it is installed.",
+            "For a spec: check it against the real code, not against itself; list hidden assumptions, contradictions and checks that can never fail.",
             "Verify each finding against the source before reporting it, and mark anything unverified as a question instead of a defect.",
-            "Rank by damage: data loss, security, broken callers, then clarity and size. Say plainly what you did not check.",
+            "Report two separate sections:",
+            "1. `Product and code` - real breakage: data loss, security, broken callers, runtime errors.",
+            "2. `Paperwork and harness` - spec, task statuses and test wording: discrepancies fixed by synchronization, never called product breakage.",
+            "Give the overall verdict from section 1 and assess section 2 separately. Rank by damage: data loss, security, broken callers, then clarity and size. Say plainly what you did not check.",
             "",
             "This is a review: do not change the code in it.",
         ]),
     },
 ]
+
+// shortcut: extracts standalone `/name` tokens separated by whitespace; does not parse
+// quoted strings or chained command arguments. Single-segment paths or routes such as
+// `/tmp`, `/api` and `/models` are also treated as mentions; paths with extra `/` are skipped.
+function extractSlashMentions(raw: string): { text: string; mentions: string[] } {
+    const pattern = /(?<!\S)\/([a-zA-Z0-9][a-zA-Z0-9_-]*)(?!\S)/g
+    const mentions: string[] = []
+    for (const match of raw.matchAll(pattern)) {
+        const name = match[1]
+        if (name && !mentions.includes(name)) mentions.push(name)
+    }
+    if (mentions.length === 0) return { text: raw, mentions }
+    return { text: raw.replace(pattern, "").trim(), mentions }
+}
 
 /** Five commands; nothing else. The frame is set and released through `/x-execute`. */
 export async function setupCommands(ctx: Plugin.Context): Promise<Registration> {
@@ -123,22 +156,30 @@ export async function setupCommands(ctx: Plugin.Context): Promise<Registration> 
                 name: command.name,
                 description: command.description,
                 execute: async (invocation) => {
-                    const argument = (invocation.prompt?.text ?? "").trim()
+                    const raw = (invocation.prompt?.text ?? "").trim()
+                    const { text: argument, mentions } = extractSlashMentions(raw)
+                    const followUp = mentions.length > 0 ? `\n\n${mentionNotice(mentions)}` : ""
+                    if (PHASE_COMMANDS.has(command.name)) {
+                        await dropFrame(ctx, invocation.sessionID)
+                    }
+                    if (WRITE_COMMANDS.has(command.name) && (await isReadOnly(ctx, invocation.sessionID))) {
+                        await send(ctx, invocation, readOnlyNotice(command.name, raw))
+                        return
+                    }
                     if (command.name === "x-execute") {
                         if (isRelease(argument)) {
                             await clearFrame(ctx, invocation.sessionID)
-                            await send(ctx, invocation, "The /x-execute frame for this session is released. Continue with the user's next request.")
+                            await send(ctx, invocation, "The /x-execute frame for this session is released. Continue with the user's next request." + followUp)
                             return
                         }
                         // A frame needs a real boundary; an empty call only asks for one.
                         if (argument && (await isReadOnly(ctx, invocation.sessionID))) {
-                            await send(ctx, invocation,
-                                "This session runs the read-only `plan` agent, so no task frame was recorded. Switch to `build` and run `/x-execute " + argument + "` to execute.")
+                            await send(ctx, invocation, readOnlyNotice(command.name, raw))
                             return
                         }
                         if (argument) await writeFrame(ctx, invocation.sessionID, argument)
                     }
-                    await send(ctx, invocation, command.prompt(argument))
+                    await send(ctx, invocation, command.prompt(argument) + followUp)
                 },
             })
         }
